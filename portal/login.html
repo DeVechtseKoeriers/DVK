@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Inloggen | DVK Transport Management</title>
+
+  <style>
+    :root {
+      --primary: #172b42;
+      --primary-hover: #233f5c;
+      --background: #f1f5f9;
+      --text: #172b42;
+      --muted: #64748b;
+      --border: #dce3eb;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Arial, Helvetica, sans-serif;
+      background: var(--background);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .login-container {
+      width: 100%;
+      max-width: 440px;
+    }
+
+    .brand {
+      background: var(--primary);
+      color: white;
+      text-align: center;
+      padding: 35px 20px;
+      border-radius: 12px 12px 0 0;
+    }
+
+    .brand-logo {
+      font-size: 46px;
+      font-weight: 800;
+      letter-spacing: 5px;
+      margin-bottom: 12px;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: bold;
+      letter-spacing: 1.5px;
+    }
+
+    .brand-subtitle {
+      font-size: 13px;
+      color: #cbd5e1;
+      margin-top: 8px;
+    }
+
+    .login-card {
+      background: white;
+      padding: 32px;
+      border-radius: 0 0 12px 12px;
+      box-shadow: 0 12px 35px rgba(23,43,66,.10);
+    }
+
+    h1 {
+      font-size: 25px;
+      margin: 0 0 8px;
+    }
+
+    .intro {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 0 0 28px;
+      line-height: 1.5;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+
+    input {
+      width: 100%;
+      padding: 13px 14px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 15px;
+      margin-bottom: 20px;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+    }
+
+    input:focus {
+      border-color: #426b94;
+      box-shadow: 0 0 0 3px rgba(66,107,148,.12);
+    }
+
+    button {
+      width: 100%;
+      border: none;
+      border-radius: 7px;
+      padding: 14px;
+      background: var(--primary);
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background .2s;
+    }
+
+    button:hover {
+      background: var(--primary-hover);
+    }
+
+    button:disabled {
+      opacity: .65;
+      cursor: wait;
+    }
+
+    #msg {
+      font-size: 13px;
+      line-height: 1.5;
+      text-align: center;
+      margin: 15px 0 0;
+    }
+
+    #msg.error {
+      color: #b91c1c;
+    }
+
+    #msg.success {
+      color: #15803d;
+    }
+
+    .security {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      border-top: 1px solid #e8edf2;
+      margin-top: 24px;
+      padding-top: 20px;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 24px;
+      line-height: 1.8;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 16px;
+      }
+
+      .login-card {
+        padding: 25px;
+      }
+
+      .brand {
+        padding: 28px 15px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main class="login-container">
+
+    <header class="brand">
+      <div class="brand-logo">DVK</div>
+      <div class="brand-name">DE VECHTSE KOERIERS</div>
+      <div class="brand-subtitle">
+        Transport Management Systeem
+      </div>
+    </header>
+
+    <section class="login-card">
+
+      <h1>Welkom terug</h1>
+
+      <p class="intro">
+        Log in op het DVK-portaal om uw
+        transportactiviteiten te beheren.
+      </p>
+
+      <form id="loginForm">
+
+        <label for="email">E-mailadres</label>
+
+        <input
+          id="email"
+          type="email"
+          placeholder="Uw e-mailadres"
+          autocomplete="username"
+          required
+        >
+
+        <label for="password">Wachtwoord</label>
+
+        <input
+          id="password"
+          type="password"
+          placeholder="Uw wachtwoord"
+          autocomplete="current-password"
+          required
+        >
+
+        <button id="btnLogin" type="submit">
+          Inloggen
+        </button>
+
+        <p id="msg" role="status" aria-live="polite"></p>
+
+      </form>
+
+      <div class="security">
+        &#128274; Beveiligde toegang tot het DVK-portaal
+      </div>
+
+    </section>
+
+    <footer>
+      &copy; <span id="year"></span> De Vechtse Koeriers
+      <br>
+      Transport Management Systeem
+    </footer>
+
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/DVK/public/js/supabase-config.js?v=2"></script>
+
+  <script>
+    const form = document.getElementById("loginForm");
+    const btn = document.getElementById("btnLogin");
+    const msg = document.getElementById("msg");
+
+    document.getElementById("year").textContent =
+      new Date().getFullYear();
+
+    function showMessage(text, type = "") {
+      msg.textContent = text;
+      msg.className = type;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      btn.disabled = true;
+      btn.textContent = "Bezig met inloggen...";
+
+      showMessage("");
+
+      try {
+        const client = window.supabaseClient;
+
+        if (!client) {
+          throw new Error("Verbinding niet beschikbaar");
+        }
+
+        const email =
+          document.getElementById("email").value.trim();
+
+        const password =
+          document.getElementById("password").value;
+
+        const { data, error } =
+          await client.auth.signInWithPassword({
+            email,
+            password
+          });
+
+        if (error || !data.user) {
+          showMessage(
+            "Inloggen mislukt. Controleer uw gegevens.",
+            "error"
+          );
+          return;
+        }
+
+        const role = data.user.app_metadata?.dvk_role;
+
+        if (role !== "ADMIN") {
+          await client.auth.signOut();
+
+          showMessage(
+            "U heeft geen toegang tot het beheerdersportaal.",
+            "error"
+          );
+
+          return;
+        }
+
+        showMessage(
+          "Succesvol ingelogd.",
+          "success"
+        );
+
+        window.location.replace("/DVK/portal/index.html");
+
+      } catch (error) {
+        console.error(error);
+
+        showMessage(
+          "Er is een verbindingsprobleem. Probeer het opnieuw.",
+          "error"
+        );
+
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Inloggen";
+      }
+    });
+  </script>
+
+</body>
+</html>
