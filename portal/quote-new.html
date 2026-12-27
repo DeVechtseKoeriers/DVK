@@ -714,6 +714,10 @@ function calculatePrice() {
         incl = Number(
             originalQuote.total_incl_vat
         ) || 0;
+        if (privateCustomer && round(transport + extra) === round(excl)) {
+    transport = round(transport * 1.21);
+    extra = round(incl - transport);
+}
 
     } else {
 
@@ -757,14 +761,20 @@ function calculatePrice() {
     el("displayVat").textContent = money(vat);
     el("displayIncl").textContent = money(incl);
 
-    return {
-        total_km: km,
-        transport_price: transport,
-        extra_address_price: extra,
-        total_excl_vat: excl,
-        vat_amount: vat,
-        total_incl_vat: incl
-    };
+    const transportExcl = privateCustomer
+    ? round(transport / 1.21)
+    : transport;
+
+const extraExcl = round(excl - transportExcl);
+
+return {
+    total_km: km,
+    transport_price: transportExcl,
+    extra_address_price: extraExcl,
+    total_excl_vat: excl,
+    vat_amount: vat,
+    total_incl_vat: incl
+};
 }
 
 [
@@ -898,9 +908,23 @@ async function loadExistingQuote() {
 
     editableFields.forEach(id => {
 
+    if (
+        id === "transport_price" &&
+        String(data.customer_type || "").trim().toLowerCase() === "particulier" &&
+        round(
+            Number(data.transport_price || 0) +
+            Number(data.extra_address_price || 0)
+        ) === round(Number(data.total_excl_vat || 0))
+    ) {
+        fillField(
+            id,
+            round(Number(data.transport_price || 0) * 1.21).toFixed(2)
+        );
+    } else {
         fillField(id, data[id]);
+    }
 
-    });
+});
 
     fillField(
         "customer_type",
