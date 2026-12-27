@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard | DVK Transport Management</title>
+
+  <style>
+    :root {
+      --primary: #172b42;
+      --primary-light: #34516e;
+      --background: #f1f5f9;
+      --white: #ffffff;
+      --text: #172b42;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --green: #15803d;
+      --orange: #b45309;
+      --red: #b91c1c;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: var(--background);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .layout {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* SIDEBAR */
+
+    .sidebar {
+      width: 245px;
+      background: var(--primary);
+      color: white;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      z-index: 100;
+    }
+
+    .brand {
+      padding: 27px 22px;
+      border-bottom: 1px solid rgba(255,255,255,.12);
+    }
+
+    .brand-logo {
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: 4px;
+    }
+
+    .brand-name {
+      font-size: 12px;
+      font-weight: bold;
+      letter-spacing: 1px;
+      margin-top: 6px;
+    }
+
+    .brand-subtitle {
+      color: #aabbd0;
+      font-size: 11px;
+      margin-top: 7px;
+    }
+
+    .navigation {
+      padding: 15px 12px;
+      flex: 1;
+    }
+
+    .nav-heading {
+      color: #91a5bd;
+      font-size: 10px;
+      font-weight: bold;
+      letter-spacing: 1.3px;
+      padding: 20px 12px 9px;
+      text-transform: uppercase;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: #dce5ef;
+      text-align: left;
+      margin-bottom: 4px;
+    }
+
+    .nav-item:hover,
+    .nav-item.active {
+      background: var(--primary-light);
+      color: white;
+    }
+
+    .nav-icon {
+      width: 22px;
+      text-align: center;
+      font-size: 17px;
+    }
+
+    .sidebar-footer {
+      padding: 15px;
+      border-top: 1px solid rgba(255,255,255,.12);
+    }
+
+    .version {
+      color: #91a5bd;
+      font-size: 11px;
+      padding: 10px 12px;
+    }
+
+    /* MAIN CONTENT */
+
+    .main {
+      margin-left: 245px;
+      width: calc(100% - 245px);
+      min-width: 0;
+    }
+
+    .topbar {
+      background: white;
+      height: 72px;
+      border-bottom: 1px solid var(--border);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+    }
+
+    .topbar h1 {
+      font-size: 21px;
+      margin: 0;
+    }
+
+    .account {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .account-name {
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    .account-role {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .avatar {
+      background: var(--primary);
+      color: white;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-weight: bold;
+    }
+
+    .content {
+      padding: 28px;
+      max-width: 1700px;
+      margin: auto;
+    }
+
+    .welcome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      flex-wrap: wrap;
+      margin-bottom: 25px;
+    }
+
+    .welcome h2 {
+      font-size: 25px;
+      margin: 0 0 8px;
+    }
+
+    .welcome p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .date {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* DASHBOARD CARDS */
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 25px;
+    }
+
+    .stat-card {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 22px;
+      min-height: 135px;
+      box-shadow: 0 2px 5px rgba(0,0,0,.025);
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stat-value {
+      font-size: 34px;
+      font-weight: bold;
+      margin: 13px 0 8px;
+    }
+
+    .stat-note {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .stat-blue {
+      border-left: 4px solid #426b94;
+    }
+
+    .stat-orange {
+      border-left: 4px solid #d97706;
+    }
+
+    .stat-green {
+      border-left: 4px solid #16a34a;
+    }
+
+    /* PANELS */
+
+    .panel {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 24px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 19px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .panel-header h3 {
+      font-size: 16px;
+      margin: 0;
+    }
+
+    .panel-body {
+      padding: 22px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .btn {
+      padding: 11px 17px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: white;
+      color: var(--text);
+      font-weight: bold;
+    }
+
+    .btn:hover {
+      background: #e8eef5;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-light);
+    }
+
+    /* TABLE */
+
+    .table-wrapper {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    th {
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    tbody tr:hover {
+      background: #f8fafc;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .status {
+      display: inline-block;
+      padding: 5px 9px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: bold;
+      background: #e2e8f0;
+      color: #475569;
+    }
+
+    .status.verzonden {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
+    .status.geaccepteerd {
+      background: #dcfce7;
+      color: #15803d;
+    }
+
+    .status.afgewezen {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .status.wijzigingsverzoek {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 35px;
+      color: var(--muted);
+    }
+
+    .notice {
+      background: #fff7ed;
+      color: #9a3412;
+      border: 1px solid #fed7aa;
+      padding: 15px;
+      border-radius: 7px;
+      margin-bottom: 20px;
+    }
+
+    .loading {
+      padding: 60px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 10px 0 20px;
+    }
+
+    .menu-toggle {
+      display: none;
+      border: none;
+      background: transparent;
+      font-size: 24px;
+      color: var(--primary);
+    }
+
+    @media (max-width: 1100px) {
+      .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 760px) {
+      .sidebar {
+        transform: translateX(-100%);
+        transition: transform .2s;
+        box-shadow: 8px 0 30px rgba(0,0,0,.15);
+      }
+
+      .sidebar.open {
+        transform: translateX(0);
+      }
+
+      .main {
+        margin-left: 0;
+        width: 100%;
+      }
+
+      .menu-toggle {
+        display: block;
+      }
+
+      .topbar {
+        padding: 0 16px;
+        height: 65px;
+      }
+
+      .content {
+        padding: 18px;
+      }
+
+      .stats {
+        gap: 12px;
+      }
+
+      .stat-card {
+        padding: 16px;
+      }
+
+      .account-name,
+      .account-role {
+        display: none;
+      }
+
+      .welcome h2 {
+        font-size: 21px;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .stats {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="loading" class="loading" role="status">
+    DVK-portaal wordt geladen...
+  </div>
+
+  <div id="app" class="layout" hidden>
+
+    <aside id="sidebar" class="sidebar">
+
+      <div class="brand">
+        <div class="brand-logo">DVK</div>
+        <div class="brand-name">DE VECHTSE KOERIERS</div>
+        <div class="brand-subtitle">Transport Management</div>
+      </div>
+
+      <nav class="navigation">
+
+        <div class="nav-heading">Algemeen</div>
+
+        <button class="nav-item active" data-page="dashboard">
+          <span class="nav-icon">▦</span> Dashboard
+        </button>
+
+        <div class="nav-heading">Transport</div>
+
+        <button class="nav-item" data-page="offertes">
+          <span class="nav-icon">▤</span> Offertes
+        </button>
+
+        <button class="nav-item" data-page="planning">
+          <span class="nav-icon">▦</span> Planning
+        </button>
+
+        <button class="nav-item" data-page="transporten">
+          <span class="nav-icon">▣</span> Transporten
+        </button>
+
+        <button class="nav-item" data-page="chauffeurs">
+          <span class="nav-icon">♙</span> Chauffeurs
+        </button>
+
+        <div class="nav-heading">Relatiebeheer</div>
+
+        <button class="nav-item" data-page="klanten">
+          <span class="nav-icon">♙</span> Klanten
+        </button>
+
+        <button class="nav-item" data-page="adresboek">
+          <span class="nav-icon">▤</span> Adresboek
+        </button>
+
+        <div class="nav-heading">Financieel</div>
+
+        <button class="nav-item" data-page="facturen">
+          <span class="nav-icon">▤</span> Facturen
+        </button>
+
+        <button class="nav-item" data-page="betalingen">
+          <span class="nav-icon">€</span> Betalingen
+        </button>
+
+        <div class="nav-heading">Beheer</div>
+
+        <button class="nav-item" data-page="voertuigen">
+          <span class="nav-icon">▣</span> Voertuigen
+        </button>
+
+        <button class="nav-item" data-page="tarieven">
+          <span class="nav-icon">€</span> Tarieven
+        </button>
+
+        <button class="nav-item" data-page="instellingen">
+          <span class="nav-icon">⚙</span> Instellingen
+        </button>
+
+      </nav>
+
+      <div class="sidebar-footer">
+
+        <button id="logout" class="nav-item">
+          <span class="nav-icon">↪</span> Uitloggen
+        </button>
+
+        <div class="version">
+          DVK TMS · Versie 0.1
+        </div>
+
+      </div>
+
+    </aside>
+
+    <main class="main">
+
+      <header class="topbar">
+
+        <button id="menuToggle"
+                class="menu-toggle"
+                aria-label="Navigatiemenu"
+                aria-expanded="false">☰</button>
+
+        <h1 id="pageTitle">Dashboard</h1>
+
+        <div class="account">
+          <div>
+            <div class="account-name">Raymond de Bruijn</div>
+            <div class="account-role">Beheerder</div>
+          </div>
+          <div class="avatar">RD</div>
+        </div>
+
+      </header>
+
+      <div class="content">
+
+        <div id="errorNotice" class="notice" role="alert" hidden></div>
+
+        <section id="dashboardPage">
+
+          <div class="welcome">
+            <div>
+              <h2>Welkom, Raymond</h2>
+              <p>Overzicht van jouw transportactiviteiten.</p>
+            </div>
+            <div id="today" class="date"></div>
+          </div>
+
+          <div class="stats">
+
+            <div class="stat-card stat-blue">
+              <div class="stat-label">Openstaande offertes</div>
+              <div id="openQuotes" class="stat-value">—</div>
+              <div class="stat-note">Verzonden offertes</div>
+            </div>
+
+            <div class="stat-card stat-orange">
+              <div class="stat-label">Geaccepteerde offertes</div>
+              <div id="acceptedQuotes" class="stat-value">—</div>
+              <div class="stat-note">Akkoord door klant</div>
+            </div>
+
+            <div class="stat-card stat-blue">
+              <div class="stat-label">Geplande ritten</div>
+              <div class="stat-value">—</div>
+              <div class="stat-note">Nog te koppelen</div>
+            </div>
+
+            <div class="stat-card stat-blue">
+              <div class="stat-label">Onderweg</div>
+              <div class="stat-value">—</div>
+              <div class="stat-note">Nog te koppelen</div>
+            </div>
+
+            <div class="stat-card stat-orange">
+              <div class="stat-label">Openstaande betalingen</div>
+              <div class="stat-value">—</div>
+              <div class="stat-note">Nog te koppelen</div>
+            </div>
+
+            <div class="stat-card stat-green">
+              <div class="stat-label">Afgeleverde ritten</div>
+              <div class="stat-value">—</div>
+              <div class="stat-note">Nog te koppelen</div>
+            </div>
+
+          </div>
+
+          <div class="panel">
+
+            <div class="panel-header">
+              <h3>Snelle acties</h3>
+            </div>
+
+            <div class="panel-body actions">
+
+              <button class="btn btn-primary"
+                      data-page="nieuwe-offerte">
+                + Nieuwe offerte
+              </button>
+
+              <button class="btn" data-page="planning">
+                Planning bekijken
+              </button>
+
+              <button class="btn" data-page="transporten">
+                Transportoverzicht
+              </button>
+
+              <button class="btn" data-page="klanten">
+                Klantenbeheer
+              </button>
+
+            </div>
+
+          </div>
+
+          <div class="panel">
+
+            <div class="panel-header">
+              <h3>Recente offertes</h3>
+              <button class="btn" data-page="offertes">
+                Alle offertes
+              </button>
+            </div>
+
+            <div class="table-wrapper">
+
+              <table>
+                <thead>
+                  <tr>
+                    <th>Offertenummer</th>
+                    <th>Datum</th>
+                    <th>Klant</th>
+                    <th>Herkomst</th>
+                    <th>Bedrag incl. btw</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody id="recentQuotes"></tbody>
+              </table>
+
+            </div>
+
+          </div>
+
+        </section>
+
+        <section id="quotesPage" hidden>
+
+          <div class="welcome">
+            <div>
+              <h2>Offerteoverzicht</h2>
+              <p>Alle beschikbare offertes van DVK.</p>
+            </div>
+
+            <button class="btn btn-primary"
+                    data-page="nieuwe-offerte">
+              + Nieuwe offerte
+            </button>
+          </div>
+
+          <div class="panel">
+
+            <div class="table-wrapper">
+
+              <table>
+                <thead>
+                  <tr>
+                    <th>Offertenummer</th>
+                    <th>Datum</th>
+                    <th>Klant</th>
+                    <th>Herkomst</th>
+                    <th>Bedrag incl. btw</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody id="allQuotes"></tbody>
+              </table>
+
+            </div>
+
+            <div class="panel-body actions">
+              <button id="previousQuotes" class="btn">
+                Vorige
+              </button>
+              <button id="nextQuotes" class="btn">
+                Volgende
+              </button>
+              <span id="quotePageNumber"></span>
+            </div>
+
+          </div>
+
+        </section>
+
+        <section id="placeholderPage" hidden>
+
+          <div class="panel">
+
+            <div class="panel-header">
+              <h3 id="placeholderTitle"></h3>
+            </div>
+
+            <div class="panel-body">
+              Dit onderdeel wordt in een volgende
+              ontwikkelfase toegevoegd.
+            </div>
+
+          </div>
+
+        </section>
+
+        <footer class="footer">
+          &copy; <span id="year"></span>
+          De Vechtse Koeriers · Transport Management
+        </footer>
+
+      </div>
+
+    </main>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/DVK/public/js/supabase-config.js?v=2"></script>
+
+  <script>
+    const client = window.supabaseClient;
+
+    const titles = {
+      dashboard: "Dashboard",
+      offertes: "Offertes",
+      "nieuwe-offerte": "Nieuwe offerte",
+      planning: "Planning",
+      transporten: "Transporten",
+      chauffeurs: "Chauffeurs",
+      klanten: "Klanten",
+      adresboek: "Adresboek",
+      facturen: "Facturen",
+      betalingen: "Betalingen",
+      voertuigen: "Voertuigen",
+      tarieven: "Tarieven",
+      instellingen: "Instellingen"
+    };
+
+    const quoteFields =
+      "quote_number,quote_date,customer_name,source,total_incl,status";
+
+    const pageSize = 50;
+    let quotePage = 0;
+    let quoteTotal = 0;
+
+    function showError(text) {
+      const notice = document.getElementById("errorNotice");
+      notice.textContent = text;
+      notice.hidden = false;
+    }
+
+    function formatMoney(value) {
+      if (value === null || value === undefined) {
+        return "—";
+      }
+
+      const amount = Number(value);
+
+      if (!Number.isFinite(amount)) return "—";
+
+      return new Intl.NumberFormat("nl-NL", {
+        style: "currency",
+        currency: "EUR"
+      }).format(amount);
+    }
+
+    function formatDate(value) {
+      if (!value) return "—";
+
+      const date = new Date(value);
+
+      if (Number.isNaN(date.getTime())) return "—";
+
+      return new Intl.DateTimeFormat("nl-NL", {
+        timeZone: "Europe/Amsterdam"
+      }).format(date);
+    }
+
+    function formatSource(value) {
+      const sources = {
+        EMAIL: "E-mail",
+        MANUAL: "Handmatig",
+        WHATSAPP: "WhatsApp"
+      };
+
+      return sources[value] || "—";
+    }
+
+    function renderQuotes(targetId, rows) {
+      const target = document.getElementById(targetId);
+      target.replaceChildren();
+
+      if (!rows.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+
+        td.colSpan = 6;
+        td.className = "empty";
+        td.textContent = "Geen offertes gevonden.";
+
+        tr.appendChild(td);
+        target.appendChild(tr);
+        return;
+      }
+
+      rows.forEach(quote => {
+        const tr = document.createElement("tr");
+
+        const values = [
+          quote.quote_number || "—",
+          formatDate(quote.quote_date),
+          quote.customer_name || "—",
+          formatSource(quote.source),
+          formatMoney(quote.total_incl)
+        ];
+
+        values.forEach(value => {
+          const td = document.createElement("td");
+          td.textContent = value;
+          tr.appendChild(td);
+        });
+
+        const statusCell = document.createElement("td");
+        const status = document.createElement("span");
+
+        const statusClasses = {
+          VERZONDEN: "verzonden",
+          GEACCEPTEERD: "geaccepteerd",
+          AFGEWEZEN: "afgewezen",
+          WIJZIGINGSVERZOEK: "wijzigingsverzoek"
+        };
+
+        status.className = "status " +
+          (statusClasses[quote.status] || "");
+
+        status.textContent = quote.status || "—";
+
+        statusCell.appendChild(status);
+        tr.appendChild(statusCell);
+        target.appendChild(tr);
+      });
+    }
+
+    async function loadDashboard() {
+      try {
+        const [recent, open, accepted] = await Promise.all([
+          client.from("quotes")
+            .select(quoteFields)
+            .order("created_at", { ascending: false })
+            .limit(8),
+
+          client.from("quotes")
+            .select("id", { count: "exact", head: true })
+            .eq("status", "VERZONDEN"),
+
+          client.from("quotes")
+            .select("id", { count: "exact", head: true })
+            .eq("status", "GEACCEPTEERD")
+        ]);
+
+        if (recent.error) throw recent.error;
+        if (open.error) throw open.error;
+        if (accepted.error) throw accepted.error;
+
+        renderQuotes("recentQuotes", recent.data || []);
+
+        document.getElementById("openQuotes").textContent =
+          open.count ?? "—";
+
+        document.getElementById("acceptedQuotes").textContent =
+          accepted.count ?? "—";
+
+      } catch (error) {
+        console.error(error);
+        showError("De offertegegevens konden niet worden geladen.");
+      }
+    }
+
+    async function loadAllQuotes() {
+      try {
+        const from = quotePage * pageSize;
+
+        const { data, error, count } = await client
+          .from("quotes")
+          .select(quoteFields, { count: "exact" })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (error) throw error;
+
+        quoteTotal = count || 0;
+
+        renderQuotes("allQuotes", data || []);
+
+        document.getElementById("quotePageNumber").textContent =
+          "Pagina " + (quotePage + 1) + " van " +
+          Math.max(1, Math.ceil(quoteTotal / pageSize));
+
+        document.getElementById("previousQuotes").disabled =
+          quotePage === 0;
+
+        document.getElementById("nextQuotes").disabled =
+          (quotePage + 1) * pageSize >= quoteTotal;
+
+      } catch (error) {
+        console.error(error);
+        showError("Het offerteoverzicht kon niet worden geladen.");
+      }
+    }
+
+    function openPage(page) {
+      if (!titles[page]) page = "dashboard";
+
+      document.getElementById("pageTitle").textContent =
+        titles[page];
+
+      document.getElementById("dashboardPage").hidden =
+        page !== "dashboard";
+
+      document.getElementById("quotesPage").hidden =
+        page !== "offertes";
+
+      document.getElementById("placeholderPage").hidden =
+        page === "dashboard" || page === "offertes";
+
+      document.getElementById("placeholderTitle").textContent =
+        titles[page];
+
+      document.querySelectorAll(".navigation .nav-item")
+        .forEach(item => {
+          item.classList.toggle(
+            "active",
+            item.dataset.page === page ||
+            (page === "nieuwe-offerte" &&
+             item.dataset.page === "offertes")
+          );
+        });
+
+      document.getElementById("sidebar")
+        .classList.remove("open");
+
+      document.getElementById("menuToggle")
+        .setAttribute("aria-expanded", "false");
+
+      if (page === "dashboard") loadDashboard();
+
+      if (page === "offertes") {
+        quotePage = 0;
+        loadAllQuotes();
+      }
+    }
+
+    function redirectToLogin() {
+      document.getElementById("app").hidden = true;
+      window.location.replace("/DVK/portal/login.html");
+    }
+
+    async function initialize() {
+      try {
+        if (!client) {
+          throw new Error("Supabase niet beschikbaar");
+        }
+
+        const { data, error } = await client.auth.getUser();
+
+        if (error || !data.user) {
+          redirectToLogin();
+          return;
+        }
+
+        if (data.user.app_metadata?.dvk_role !== "ADMIN") {
+          redirectToLogin();
+          return;
+        }
+
+        document.getElementById("today").textContent =
+          new Intl.DateTimeFormat("nl-NL", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            timeZone: "Europe/Amsterdam"
+          }).format(new Date());
+
+        document.getElementById("year").textContent =
+          new Date().getFullYear();
+
+        document.getElementById("loading").hidden = true;
+        document.getElementById("app").hidden = false;
+
+        client.auth.onAuthStateChange((event, session) => {
+          if (
+            !session ||
+            session.user.app_metadata?.dvk_role !== "ADMIN"
+          ) {
+            redirectToLogin();
+          }
+        });
+
+        await loadDashboard();
+
+      } catch (error) {
+        console.error(error);
+
+        document.getElementById("loading").textContent =
+          "Het portaal kon niet worden geladen. " +
+          "Vernieuw de pagina en probeer opnieuw.";
+      }
+    }
+
+    document.querySelectorAll("[data-page]").forEach(button => {
+      button.addEventListener("click", () => {
+        openPage(button.dataset.page);
+      });
+    });
+
+    document.getElementById("previousQuotes")
+      .addEventListener("click", () => {
+        if (quotePage > 0) {
+          quotePage--;
+          loadAllQuotes();
+        }
+      });
+
+    document.getElementById("nextQuotes")
+      .addEventListener("click", () => {
+        if ((quotePage + 1) * pageSize < quoteTotal) {
+          quotePage++;
+          loadAllQuotes();
+        }
+      });
+
+    document.getElementById("menuToggle")
+      .addEventListener("click", () => {
+        const opened = document.getElementById("sidebar")
+          .classList.toggle("open");
+
+        document.getElementById("menuToggle")
+          .setAttribute("aria-expanded", String(opened));
+      });
+
+    document.getElementById("logout")
+      .addEventListener("click", async () => {
+        try {
+          const { error } = await client.auth.signOut();
+
+          if (error) throw error;
+
+          redirectToLogin();
+
+        } catch (error) {
+          showError("Uitloggen mislukt. Probeer opnieuw.");
+        }
+      });
+
+    initialize();
+  </script>
+
+</body>
+</html>
