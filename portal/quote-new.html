@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Nieuwe offerte | DVK Transport Management</title>
+<title>Offerte | DVK Transport Management</title>
 
 <style>
 * {
@@ -24,6 +24,7 @@ header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 15px;
 }
 
 .brand {
@@ -98,6 +99,10 @@ input:focus, select:focus, textarea:focus {
     outline-offset: 1px;
 }
 
+input:read-only {
+    background: #f8fafc;
+}
+
 textarea {
     min-height: 85px;
     resize: vertical;
@@ -149,6 +154,7 @@ header .button {
 .price-row {
     display: flex;
     justify-content: space-between;
+    gap: 15px;
     padding: 12px 0;
     border-bottom: 1px solid #e2e8f0;
     font-size: 14px;
@@ -237,6 +243,10 @@ header .button {
     .panel {
         padding: 18px;
     }
+
+    .total {
+        font-size: 18px;
+    }
 }
 </style>
 </head>
@@ -244,32 +254,36 @@ header .button {
 <body>
 
 <header>
+
     <div>
         <div class="brand">DVK</div>
         <div class="subtitle">DE VECHTSE KOERIERS</div>
         <div class="subtitle">Transport Management</div>
     </div>
 
-    <a class="button" href="/DVK/portal/index.html">
+    <a class="button"
+       id="backButton"
+       href="/DVK/portal/index.html">
         Terug naar portaal
     </a>
+
 </header>
 
 <main>
 
 <div id="loading">Toegang controleren...</div>
 
+<div id="message" class="message" hidden></div>
+
 <div id="page" hidden>
 
     <span class="status">CONCEPT</span>
 
-    <h1>Nieuwe offerte</h1>
+    <h1 id="pageTitle">Nieuwe offerte</h1>
 
-    <p class="description">
+    <p class="description" id="pageDescription">
         Maak handmatig een nieuwe transportofferte aan.
     </p>
-
-    <div id="message" class="message" hidden></div>
 
     <form id="quoteForm">
 
@@ -296,13 +310,17 @@ header .button {
                 </div>
 
                 <div class="full">
-                    <label for="customer_name">Naam / bedrijfsnaam *</label>
+                    <label for="customer_name">
+                        Naam / bedrijfsnaam *
+                    </label>
                     <input id="customer_name" required>
                 </div>
 
                 <div>
                     <label for="customer_email">E-mailadres *</label>
-                    <input id="customer_email" type="email" required>
+                    <input id="customer_email"
+                           type="email"
+                           required>
                 </div>
 
                 <div>
@@ -335,6 +353,7 @@ header .button {
                 </div>
 
                 <div class="full">
+
                     <label>Extra adressen</label>
 
                     <div id="extraAddresses"></div>
@@ -344,11 +363,14 @@ header .button {
                             id="addAddress">
                         + Extra adres toevoegen
                     </button>
+
                 </div>
 
                 <div>
                     <label for="requested_date">Gewenste datum *</label>
-                    <input id="requested_date" type="date" required>
+                    <input id="requested_date"
+                           type="date"
+                           required>
                 </div>
 
                 <div>
@@ -443,10 +465,19 @@ header .button {
             </div>
 
             <div class="checkbox-row">
+
                 <input type="checkbox" id="manualPrice">
+
                 <label for="manualPrice">
                     Transportprijs handmatig aanpassen
                 </label>
+
+            </div>
+
+            <div class="help" id="editPriceHelp" hidden>
+                De bestaande transportprijs is overgenomen.
+                Schakel de handmatige prijs uit om de prijs
+                opnieuw automatisch te berekenen.
             </div>
 
             <div class="help">
@@ -486,7 +517,7 @@ header .button {
 
             <h2>5. Offerte opslaan</h2>
 
-            <p class="help">
+            <p class="help" id="saveHelp">
                 Het offertenummer wordt automatisch toegekend.
                 De offerte is zeven dagen geldig.
                 Er wordt nog geen e-mail naar de klant verzonden.
@@ -495,8 +526,15 @@ header .button {
             <div class="actions">
 
                 <a class="button secondary"
+                   id="cancelButton"
                    href="/DVK/portal/index.html">
                     Annuleren
+                </a>
+
+                <a class="button secondary"
+                   id="viewQuoteButton"
+                   hidden>
+                    Offerte bekijken
                 </a>
 
                 <button type="submit"
@@ -535,33 +573,37 @@ const money = number =>
         currency: "EUR"
     }).format(number);
 
+const params = new URLSearchParams(
+    window.location.search
+);
+
+const editNumber = params.get("edit");
+
+const editMode = params.has("edit");
+
 let saving = false;
+let ready = false;
+let originalQuote = null;
+let pricingChanged = false;
 
-async function checkAccess() {
+function detailUrl(number) {
 
-    if (!client) {
-        el("loading").textContent =
-            "Verbinding met Supabase ontbreekt.";
-        return;
-    }
+    return "/DVK/portal/quote-detail.html?quote=" +
+        encodeURIComponent(number);
+}
 
-    const { data, error } = await client.auth.getUser();
+function showMessage(text, type) {
 
-    if (error || !data.user) {
-        window.location.replace("/DVK/portal/login.html");
-        return;
-    }
+    const message = el("message");
 
-    if (data.user.app_metadata?.dvk_role !== "ADMIN") {
-        await client.auth.signOut();
-        window.location.replace("/DVK/portal/login.html");
-        return;
-    }
+    message.textContent = text;
+    message.className = "message " + type;
+    message.hidden = false;
 
-    el("loading").hidden = true;
-    el("page").hidden = false;
-
-    calculatePrice();
+    window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+    });
 }
 
 function getExtraAddresses() {
@@ -573,9 +615,17 @@ function getExtraAddresses() {
     .filter(address => address !== "");
 }
 
-el("addAddress").addEventListener("click", () => {
+function priceChanged() {
+
+    pricingChanged = true;
+
+    calculatePrice();
+}
+
+function addExtraAddress(address = "") {
 
     const row = document.createElement("div");
+
     row.className = "extra-row";
 
     const input = document.createElement("input");
@@ -583,8 +633,9 @@ el("addAddress").addEventListener("click", () => {
     input.className = "extra-address";
     input.placeholder = "Extra transportadres";
     input.required = true;
+    input.value = address;
 
-    input.addEventListener("input", calculatePrice);
+    input.addEventListener("input", priceChanged);
 
     const button = document.createElement("button");
 
@@ -593,15 +644,27 @@ el("addAddress").addEventListener("click", () => {
     button.textContent = "Verwijderen";
 
     button.addEventListener("click", () => {
+
         row.remove();
-        calculatePrice();
+
+        priceChanged();
+
     });
 
     row.append(input, button);
 
     el("extraAddresses").appendChild(row);
 
+    return input;
+}
+
+el("addAddress").addEventListener("click", () => {
+
+    const input = addExtraAddress();
+
     input.focus();
+
+    priceChanged();
 });
 
 function calculatePrice() {
@@ -620,41 +683,72 @@ function calculatePrice() {
         ? "Particuliere tarieven inclusief btw."
         : "Zakelijke tarieven exclusief btw.";
 
-    if (!el("manualPrice").checked) {
-
-        const basePrice = km <= 0
-            ? 0
-            : km <= 75
-                ? 45
-                : round(km * 0.60);
-
-        el("transport_price").value =
-            basePrice.toFixed(2);
-    }
-
-    const transport = round(
-        Number(value("transport_price")) || 0
-    );
-
-    const extra = round(extraCount * 5);
-
-    const subtotal = round(transport + extra);
-
+    let transport;
+    let extra;
     let excl;
     let vat;
     let incl;
 
-    if (privateCustomer) {
+    if (
+        editMode &&
+        originalQuote &&
+        !pricingChanged
+    ) {
 
-        incl = subtotal;
-        excl = round(incl / 1.21);
-        vat = round(incl - excl);
+        transport = Number(
+            originalQuote.transport_price
+        ) || 0;
+
+        extra = Number(
+            originalQuote.extra_address_price
+        ) || 0;
+
+        excl = Number(
+            originalQuote.total_excl_vat
+        ) || 0;
+
+        vat = Number(
+            originalQuote.vat_amount
+        ) || 0;
+
+        incl = Number(
+            originalQuote.total_incl_vat
+        ) || 0;
 
     } else {
 
-        excl = subtotal;
-        vat = round(excl * 0.21);
-        incl = round(excl + vat);
+        if (!el("manualPrice").checked) {
+
+            const basePrice = km <= 0
+                ? 0
+                : km <= 75
+                    ? 45
+                    : round(km * 0.60);
+
+            el("transport_price").value =
+                basePrice.toFixed(2);
+        }
+
+        transport = round(
+            Number(value("transport_price")) || 0
+        );
+
+        extra = round(extraCount * 5);
+
+        const subtotal = round(transport + extra);
+
+        if (privateCustomer) {
+
+            incl = subtotal;
+            excl = round(incl / 1.21);
+            vat = round(incl - excl);
+
+        } else {
+
+            excl = subtotal;
+            vat = round(excl * 0.21);
+            incl = round(excl + vat);
+        }
     }
 
     el("displayTransport").textContent = money(transport);
@@ -680,8 +774,9 @@ function calculatePrice() {
     "transport_price"
 ].forEach(id => {
 
-    el(id).addEventListener("input", calculatePrice);
-    el(id).addEventListener("change", calculatePrice);
+    el(id).addEventListener("input", priceChanged);
+
+    el(id).addEventListener("change", priceChanged);
 
 });
 
@@ -714,32 +809,250 @@ function getQuoteDates() {
     };
 }
 
-function showMessage(text, type) {
+function fillField(id, fieldValue) {
 
-    const message = el("message");
+    el(id).value = fieldValue == null
+        ? ""
+        : String(fieldValue);
+}
 
-    message.textContent = text;
-    message.className = "message " + type;
-    message.hidden = false;
+async function loadExistingQuote() {
 
-    window.scrollTo({
-        top: 0,
-        behavior: "smooth"
+    if (
+        !editNumber ||
+        !/^DVK-\d{4}-\d{3,}$/.test(editNumber)
+    ) {
+
+        throw new Error(
+            "Geen geldig offertenummer opgegeven."
+        );
+    }
+
+    const fields = [
+        "quote_number",
+        "status",
+        "customer_name",
+        "customer_type",
+        "customer_email",
+        "customer_phone",
+        "language",
+        "pickup_address",
+        "delivery_address",
+        "extra_addresses",
+        "requested_date",
+        "requested_time",
+        "shipment_type",
+        "colli_count",
+        "weight_kg",
+        "dimensions",
+        "special_instructions",
+        "total_km",
+        "transport_price",
+        "extra_address_price",
+        "total_excl_vat",
+        "vat_amount",
+        "total_incl_vat"
+    ].join(",");
+
+    const { data, error } = await client
+        .from("quotes")
+        .select(fields)
+        .eq("quote_number", editNumber)
+        .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+
+        throw new Error(
+            "De offerte is niet gevonden of niet toegankelijk."
+        );
+    }
+
+    if (data.status !== "CONCEPT") {
+
+        throw new Error(
+            "Alleen conceptoffertes kunnen worden gewijzigd."
+        );
+    }
+
+    originalQuote = data;
+
+    const editableFields = [
+        "customer_name",
+        "customer_type",
+        "customer_email",
+        "customer_phone",
+        "language",
+        "pickup_address",
+        "delivery_address",
+        "requested_date",
+        "shipment_type",
+        "colli_count",
+        "weight_kg",
+        "dimensions",
+        "special_instructions",
+        "total_km",
+        "transport_price"
+    ];
+
+    editableFields.forEach(id => {
+
+        fillField(id, data[id]);
+
     });
+
+    fillField(
+        "customer_type",
+        String(data.customer_type || "").toLowerCase()
+    );
+
+    fillField(
+        "language",
+        String(data.language || "").toUpperCase()
+    );
+
+    fillField(
+        "requested_time",
+        data.requested_time
+            ? String(data.requested_time).slice(0, 5)
+            : ""
+    );
+
+    el("extraAddresses").replaceChildren();
+
+    const addresses = data.extra_addresses;
+
+    if (addresses != null) {
+
+        if (
+            !Array.isArray(addresses) ||
+            addresses.some(address =>
+                typeof address !== "string"
+            )
+        ) {
+
+            throw new Error(
+                "De extra adressen hebben een afwijkende " +
+                "gegevensstructuur. De offerte is niet gewijzigd."
+            );
+        }
+
+        addresses.forEach(address => {
+
+            addExtraAddress(address);
+
+        });
+    }
+
+    el("manualPrice").checked = true;
+
+    el("editPriceHelp").hidden = false;
+
+    el("pageTitle").textContent =
+        "Offerte " + editNumber + " wijzigen";
+
+    el("pageDescription").textContent =
+        "Wijzig de gegevens van deze bestaande conceptofferte.";
+
+    document.title =
+        editNumber + " wijzigen | DVK Transport Management";
+
+    el("saveButton").textContent =
+        "Wijzigingen opslaan";
+
+    el("saveHelp").textContent =
+        "Het oorspronkelijke offertenummer, de offertedatum, " +
+        "geldigheidsdatum en herkomst blijven behouden. " +
+        "Er wordt geen e-mail naar de klant verzonden.";
+
+    el("backButton").href = detailUrl(editNumber);
+
+    el("backButton").textContent =
+        "Terug naar offerte";
+
+    el("cancelButton").href = detailUrl(editNumber);
+
+    pricingChanged = false;
+
+    calculatePrice();
+}
+
+async function checkAccess() {
+
+    try {
+
+        if (!client) {
+
+            throw new Error(
+                "Verbinding met Supabase ontbreekt."
+            );
+        }
+
+        const { data, error } =
+            await client.auth.getUser();
+
+        if (error || !data.user) {
+
+            window.location.replace(
+                "/DVK/portal/login.html"
+            );
+
+            return;
+        }
+
+        if (
+            data.user.app_metadata?.dvk_role !== "ADMIN"
+        ) {
+
+            await client.auth.signOut();
+
+            window.location.replace(
+                "/DVK/portal/login.html"
+            );
+
+            return;
+        }
+
+        if (editMode) {
+
+            await loadExistingQuote();
+
+        } else {
+
+            calculatePrice();
+        }
+
+        ready = true;
+
+        el("loading").hidden = true;
+        el("page").hidden = false;
+
+    } catch (error) {
+
+        ready = false;
+
+        el("loading").hidden = true;
+        el("page").hidden = true;
+
+        showMessage(error.message, "error");
+    }
 }
 
 el("quoteForm").addEventListener("submit", async event => {
 
     event.preventDefault();
 
-    if (saving) return;
+    if (!ready || saving) return;
 
     if (!el("quoteForm").reportValidity()) return;
 
     saving = true;
 
     el("saveButton").disabled = true;
-    el("saveButton").textContent = "Bezig met opslaan...";
+
+    el("saveButton").textContent =
+        "Bezig met opslaan...";
 
     let saved = false;
 
@@ -752,15 +1065,13 @@ el("quoteForm").addEventListener("submit", async event => {
             authError ||
             authData.user?.app_metadata?.dvk_role !== "ADMIN"
         ) {
-            throw new Error("Geen geldige ADMIN-toegang.");
+
+            throw new Error(
+                "Geen geldige ADMIN-toegang."
+            );
         }
 
         const quote = {
-
-            ...getQuoteDates(),
-
-            status: "CONCEPT",
-            source: "MANUAL",
 
             customer_name: value("customer_name"),
             customer_type: value("customer_type"),
@@ -799,6 +1110,7 @@ el("quoteForm").addEventListener("submit", async event => {
             !quote.delivery_address ||
             !quote.shipment_type
         ) {
+
             throw new Error(
                 "Vul alle verplichte gegevens in."
             );
@@ -809,43 +1121,112 @@ el("quoteForm").addEventListener("submit", async event => {
             quote.transport_price < 0 ||
             quote.total_incl_vat <= 0
         ) {
+
             throw new Error(
                 "Controleer de afstand en transportprijs."
             );
         }
 
-        const { data, error } = await client
-            .from("quotes")
-            .insert(quote)
-            .select("quote_number")
-            .single();
+        let result;
 
-        if (error) {
-            throw error;
+        if (editMode) {
+
+            if (
+                !originalQuote ||
+                originalQuote.status !== "CONCEPT"
+            ) {
+
+                throw new Error(
+                    "Deze offerte kan niet worden gewijzigd."
+                );
+            }
+
+            result = await client
+                .from("quotes")
+                .update(quote)
+                .eq("quote_number", editNumber)
+                .eq("status", "CONCEPT")
+                .select("quote_number")
+                .maybeSingle();
+
+        } else {
+
+            result = await client
+                .from("quotes")
+                .insert({
+
+                    ...getQuoteDates(),
+
+                    status: "CONCEPT",
+
+                    source: "MANUAL",
+
+                    ...quote
+
+                })
+                .select("quote_number")
+                .single();
+        }
+
+        if (result.error) {
+
+            throw result.error;
+        }
+
+        if (!result.data) {
+
+            throw new Error(
+                "De offerte is niet opgeslagen. " +
+                "Mogelijk is de status ondertussen gewijzigd."
+            );
         }
 
         saved = true;
 
+        const savedNumber = result.data.quote_number;
+
         showMessage(
-            "Offerte " + data.quote_number +
-            " is succesvol opgeslagen als concept.",
+
+            editMode
+                ? "Offerte " + savedNumber +
+                  " is succesvol gewijzigd."
+                : "Offerte " + savedNumber +
+                  " is succesvol opgeslagen als concept.",
+
             "success"
         );
 
         Array.from(el("quoteForm").elements)
             .forEach(element => {
+
                 element.disabled = true;
+
             });
 
         el("saveButton").textContent = "Opgeslagen";
+
+        el("viewQuoteButton").href =
+            detailUrl(savedNumber);
+
+        el("viewQuoteButton").hidden = false;
+
+        el("backButton").href =
+            detailUrl(savedNumber);
+
+        el("backButton").textContent =
+            "Offerte bekijken";
+
+        el("cancelButton").hidden = true;
 
     } catch (error) {
 
         console.error("Offerte opslaan:", error);
 
         showMessage(
+
             "De offerte kon niet worden opgeslagen.\n" +
             error.message,
+
             "error"
         );
 
@@ -857,12 +1238,30 @@ el("quoteForm").addEventListener("submit", async event => {
 
             el("saveButton").disabled = false;
 
-            el("saveButton").textContent =
-                "Opslaan als concept";
+            el("saveButton").textContent = editMode
+                ? "Wijzigingen opslaan"
+                : "Opslaan als concept";
         }
     }
 
 });
+
+if (client) {
+
+    client.auth.onAuthStateChange(event => {
+
+        if (event === "SIGNED_OUT") {
+
+            ready = false;
+
+            el("page").hidden = true;
+
+            window.location.replace(
+                "/DVK/portal/login.html"
+            );
+        }
+    });
+}
 
 checkAccess();
 
