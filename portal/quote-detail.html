@@ -304,6 +304,11 @@ header .button {
             </p>
 
             <div class="actions">
+                <a id="editQuoteButton"
+   class="button primary"
+   hidden>
+    Offerte wijzigen
+</a>
 
                 <a class="button secondary"
                    href="/DVK/portal/index.html">
@@ -539,6 +544,15 @@ function renderQuote(quote) {
     const status = String(quote.status || "").toUpperCase();
 
     el("quoteStatus").textContent = status;
+    const editButton = el("editQuoteButton");
+
+editButton.hidden = status !== "CONCEPT";
+
+if (status === "CONCEPT") {
+    editButton.href =
+        "/DVK/portal/quote-new.html?edit=" +
+        encodeURIComponent(quote.quote_number);
+}
 
     el("quoteStatus").className =
         "status status-" + status.toLowerCase();
