@@ -811,7 +811,7 @@
     };
 
     const quoteFields =
-      "quote_number,quote_date,customer_name,source,total_incl,status";
+  "quote_number,quote_date,customer_name,source,total_incl_vat,status";
 
     const pageSize = 50;
     let quotePage = 0;
@@ -885,7 +885,7 @@
           formatDate(quote.quote_date),
           quote.customer_name || "—",
           formatSource(quote.source),
-          formatMoney(quote.total_incl)
+          formatMoney(quote.total_incl_vat)
         ];
 
         values.forEach(value => {
