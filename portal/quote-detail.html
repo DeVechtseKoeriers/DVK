@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Offertedetails | DVK Transport Management</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+    color: #172b42;
+}
+
+header {
+    background: #172b42;
+    color: white;
+    padding: 22px 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+}
+
+.brand {
+    font-size: 30px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.subtitle {
+    font-size: 12px;
+    margin-top: 5px;
+}
+
+main {
+    max-width: 1150px;
+    margin: 30px auto;
+    padding: 0 20px;
+}
+
+h1 {
+    margin: 12px 0 8px;
+}
+
+h2 {
+    font-size: 18px;
+    margin: 0 0 22px;
+}
+
+.description {
+    color: #64748b;
+    margin-bottom: 25px;
+}
+
+.panel {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    padding: 24px;
+    margin-bottom: 20px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+}
+
+.full {
+    grid-column: 1 / -1;
+}
+
+.field-label {
+    font-size: 12px;
+    color: #64748b;
+    font-weight: bold;
+    margin-bottom: 7px;
+}
+
+.field-value {
+    font-size: 14px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.button {
+    display: inline-block;
+    border: none;
+    border-radius: 5px;
+    padding: 12px 18px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+}
+
+.primary {
+    background: #172b42;
+    color: white;
+}
+
+.secondary {
+    background: #e8eef4;
+    color: #172b42;
+}
+
+header .button {
+    background: white;
+    color: #172b42;
+}
+
+.status {
+    display: inline-block;
+    padding: 7px 12px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: bold;
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.status-verzonden {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.status-geaccepteerd {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.status-afgewezen {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.status-wijzigingsverzoek {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.price-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 15px;
+    padding: 13px 0;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 14px;
+}
+
+.total {
+    font-size: 22px;
+    font-weight: bold;
+    border-bottom: none;
+    padding-top: 20px;
+}
+
+.help {
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.6;
+}
+
+.message {
+    padding: 15px;
+    border-radius: 6px;
+    background: #fee2e2;
+    color: #991b1b;
+    margin-bottom: 20px;
+}
+
+.actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 650px) {
+    .grid {
+        grid-template-columns: 1fr;
+    }
+
+    header {
+        padding: 18px;
+    }
+
+    main {
+        padding: 0 12px;
+        margin-top: 20px;
+    }
+
+    .panel {
+        padding: 18px;
+    }
+
+    .total {
+        font-size: 18px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+
+    <div>
+        <div class="brand">DVK</div>
+        <div class="subtitle">DE VECHTSE KOERIERS</div>
+        <div class="subtitle">Transport Management</div>
+    </div>
+
+    <a class="button" href="/DVK/portal/index.html">
+        Terug naar portaal
+    </a>
+
+</header>
+
+<main>
+
+    <div id="loading">Offerte laden...</div>
+
+    <div id="errorMessage" class="message" hidden></div>
+
+    <div id="page" hidden>
+
+        <span id="quoteStatus" class="status"></span>
+
+        <h1 id="quoteTitle">Offerte</h1>
+
+        <p class="description">
+            Bekijk alle gegevens van deze transportofferte.
+        </p>
+
+        <section class="panel">
+
+            <h2>1. Offertegegevens</h2>
+
+            <div class="grid" id="quoteInfo"></div>
+
+        </section>
+
+        <section class="panel">
+
+            <h2>2. Klantgegevens</h2>
+
+            <div class="grid" id="customerInfo"></div>
+
+        </section>
+
+        <section class="panel">
+
+            <h2>3. Transportgegevens</h2>
+
+            <div class="grid" id="transportInfo"></div>
+
+        </section>
+
+        <section class="panel">
+
+            <h2>4. Zendinggegevens</h2>
+
+            <div class="grid" id="shipmentInfo"></div>
+
+        </section>
+
+        <section class="panel">
+
+            <h2>5. Prijsopgave</h2>
+
+            <p class="help" id="priceBasis"></p>
+
+            <div id="priceInfo"></div>
+
+        </section>
+
+        <section class="panel">
+
+            <h2>6. Klantreactie</h2>
+
+            <div class="grid" id="responseInfo"></div>
+
+        </section>
+
+        <section class="panel">
+
+            <h2>7. Acties</h2>
+
+            <p class="help">
+                Wijzigen, verzenden, interne goedkeuring
+                en betalingsverzoeken worden later toegevoegd.
+            </p>
+
+            <div class="actions">
+
+                <a class="button secondary"
+                   href="/DVK/portal/index.html">
+                    Terug naar portaal
+                </a>
+
+                <a class="button primary"
+                   href="/DVK/portal/quote-new.html">
+                    + Nieuwe offerte
+                </a>
+
+            </div>
+
+        </section>
+
+    </div>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/DVK/public/js/supabase-config.js?v=2"></script>
+
+<script>
+
+const client = window.supabaseClient;
+
+const el = id => document.getElementById(id);
+
+function display(value) {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ""
+    ) {
+        return "—";
+    }
+
+    return String(value);
+}
+
+function money(value) {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ""
+    ) {
+        return "—";
+    }
+
+    const number = Number(value);
+
+    if (!Number.isFinite(number)) return "—";
+
+    return new Intl.NumberFormat("nl-NL", {
+        style: "currency",
+        currency: "EUR"
+    }).format(number);
+}
+
+function number(value) {
+
+    if (
+        value === null ||
+        value === undefined ||
+        value === ""
+    ) {
+        return "—";
+    }
+
+    const result = Number(value);
+
+    if (!Number.isFinite(result)) return "—";
+
+    return new Intl.NumberFormat("nl-NL", {
+        maximumFractionDigits: 2
+    }).format(result);
+}
+
+function formatDate(value) {
+
+    if (!value) return "—";
+
+    const match = String(value).match(
+        /^(\d{4})-(\d{2})-(\d{2})/
+    );
+
+    if (!match) return display(value);
+
+    return match[3] + "-" + match[2] + "-" + match[1];
+}
+
+function formatDateTime(value) {
+
+    if (!value) return "—";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return display(value);
+    }
+
+    return new Intl.DateTimeFormat("nl-NL", {
+        timeZone: "Europe/Amsterdam",
+        dateStyle: "short",
+        timeStyle: "short"
+    }).format(date);
+}
+
+function formatTime(value) {
+
+    return value
+        ? String(value).slice(0, 5)
+        : "—";
+}
+
+function formatSource(source) {
+
+    const sources = {
+        EMAIL: "E-mail",
+        MANUAL: "Handmatig",
+        WHATSAPP: "WhatsApp"
+    };
+
+    return sources[String(source).toUpperCase()]
+        || display(source);
+}
+
+function formatCustomerType(type) {
+
+    const types = {
+        zakelijk: "Zakelijk",
+        particulier: "Particulier"
+    };
+
+    return types[String(type).toLowerCase()]
+        || display(type);
+}
+
+function formatLanguage(language) {
+
+    const languages = {
+        NL: "Nederlands",
+        EN: "Engels"
+    };
+
+    return languages[String(language).toUpperCase()]
+        || display(language);
+}
+
+function formatAddresses(addresses) {
+
+    if (!addresses) return "Geen extra adressen";
+
+    if (Array.isArray(addresses)) {
+
+        if (!addresses.length) {
+            return "Geen extra adressen";
+        }
+
+        return addresses.map((address, index) => {
+
+            const text = typeof address === "object"
+                ? JSON.stringify(address)
+                : String(address);
+
+            return (index + 1) + ". " + text;
+
+        }).join("\n");
+    }
+
+    return typeof addresses === "object"
+        ? JSON.stringify(addresses)
+        : String(addresses);
+}
+
+function addField(container, label, value, full = false) {
+
+    const field = document.createElement("div");
+
+    if (full) field.className = "full";
+
+    const labelElement = document.createElement("div");
+    labelElement.className = "field-label";
+    labelElement.textContent = label;
+
+    const valueElement = document.createElement("div");
+    valueElement.className = "field-value";
+    valueElement.textContent = display(value);
+
+    field.append(labelElement, valueElement);
+
+    el(container).appendChild(field);
+}
+
+function addPrice(label, value, total = false) {
+
+    const row = document.createElement("div");
+
+    row.className = total
+        ? "price-row total"
+        : "price-row";
+
+    const labelElement = document.createElement("span");
+    labelElement.textContent = label;
+
+    const valueElement = document.createElement("strong");
+    valueElement.textContent = value;
+
+    row.append(labelElement, valueElement);
+
+    el("priceInfo").appendChild(row);
+}
+
+function showError(message) {
+
+    el("loading").hidden = true;
+    el("page").hidden = true;
+
+    el("errorMessage").textContent = message;
+    el("errorMessage").hidden = false;
+}
+
+function renderQuote(quote) {
+
+    document.title =
+        quote.quote_number + " | DVK Transport Management";
+
+    el("quoteTitle").textContent =
+        "Offerte " + quote.quote_number;
+
+    const status = String(quote.status || "").toUpperCase();
+
+    el("quoteStatus").textContent = status;
+
+    el("quoteStatus").className =
+        "status status-" + status.toLowerCase();
+
+    addField(
+        "quoteInfo",
+        "Offertenummer",
+        quote.quote_number
+    );
+
+    addField(
+        "quoteInfo",
+        "Herkomst",
+        formatSource(quote.source)
+    );
+
+    addField(
+        "quoteInfo",
+        "Offertedatum",
+        formatDate(quote.quote_date)
+    );
+
+    addField(
+        "quoteInfo",
+        "Geldig tot",
+        formatDate(quote.valid_until)
+    );
+
+    addField(
+        "quoteInfo",
+        "Status",
+        quote.status
+    );
+
+    addField(
+        "quoteInfo",
+        "Taal",
+        formatLanguage(quote.language)
+    );
+
+    addField(
+        "customerInfo",
+        "Naam / bedrijfsnaam",
+        quote.customer_name,
+        true
+    );
+
+    addField(
+        "customerInfo",
+        "Type klant",
+        formatCustomerType(quote.customer_type)
+    );
+
+    addField(
+        "customerInfo",
+        "Telefoonnummer",
+        quote.customer_phone
+    );
+
+    addField(
+        "customerInfo",
+        "E-mailadres",
+        quote.customer_email,
+        true
+    );
+
+    addField(
+        "transportInfo",
+        "Ophaaladres",
+        quote.pickup_address,
+        true
+    );
+
+    addField(
+        "transportInfo",
+        "Afleveradres",
+        quote.delivery_address,
+        true
+    );
+
+    addField(
+        "transportInfo",
+        "Extra adressen",
+        formatAddresses(quote.extra_addresses),
+        true
+    );
+
+    addField(
+        "transportInfo",
+        "Gewenste datum",
+        formatDate(quote.requested_date)
+    );
+
+    addField(
+        "transportInfo",
+        "Gewenste tijd",
+        formatTime(quote.requested_time)
+    );
+
+    addField(
+        "transportInfo",
+        "Totale afstand",
+        quote.total_km == null
+            ? "—"
+            : number(quote.total_km) + " km"
+    );
+
+    addField(
+        "shipmentInfo",
+        "Type zending",
+        quote.shipment_type
+    );
+
+    addField(
+        "shipmentInfo",
+        "Aantal colli",
+        quote.colli_count
+    );
+
+    addField(
+        "shipmentInfo",
+        "Gewicht",
+        quote.weight_kg == null
+            ? "—"
+            : number(quote.weight_kg) + " kg"
+    );
+
+    addField(
+        "shipmentInfo",
+        "Afmetingen",
+        quote.dimensions
+    );
+
+    addField(
+        "shipmentInfo",
+        "Bijzonderheden",
+        quote.special_instructions,
+        true
+    );
+
+    const privateCustomer =
+        String(quote.customer_type).toLowerCase()
+        === "particulier";
+
+    el("priceBasis").textContent = privateCustomer
+        ? "Particuliere transporttarieven inclusief btw."
+        : "Zakelijke transporttarieven exclusief btw.";
+
+    addPrice(
+        "Transportkosten",
+        money(quote.transport_price)
+    );
+
+    addPrice(
+        "Extra adressen",
+        money(quote.extra_address_price)
+    );
+
+    addPrice(
+        "Totaal exclusief btw",
+        money(quote.total_excl_vat)
+    );
+
+    addPrice(
+        "Btw",
+        money(quote.vat_amount)
+    );
+
+    addPrice(
+        "Totaal inclusief btw",
+        money(quote.total_incl_vat),
+        true
+    );
+
+    addField(
+        "responseInfo",
+        "Huidige status",
+        quote.status
+    );
+
+    addField(
+        "responseInfo",
+        "Reactie ontvangen op",
+        formatDateTime(quote.responded_at)
+    );
+
+    addField(
+        "responseInfo",
+        "Opmerking klant",
+        quote.customer_comment,
+        true
+    );
+
+    el("loading").hidden = true;
+    el("page").hidden = false;
+}
+
+async function loadQuote() {
+
+    try {
+
+        if (!client) {
+            throw new Error(
+                "Verbinding met Supabase ontbreekt."
+            );
+        }
+
+        const { data: authData, error: authError } =
+            await client.auth.getUser();
+
+        if (authError || !authData.user) {
+
+            window.location.replace(
+                "/DVK/portal/login.html"
+            );
+
+            return;
+        }
+
+        if (
+            authData.user.app_metadata?.dvk_role !== "ADMIN"
+        ) {
+
+            await client.auth.signOut();
+
+            window.location.replace(
+                "/DVK/portal/login.html"
+            );
+
+            return;
+        }
+
+        const params = new URLSearchParams(
+            window.location.search
+        );
+
+        const quoteNumber = params.get("quote");
+
+        if (
+            !quoteNumber ||
+            !/^DVK-\d{4}-\d{3,}$/.test(quoteNumber)
+        ) {
+            throw new Error(
+                "Geen geldig offertenummer opgegeven."
+            );
+        }
+
+        const quoteFields = [
+            "quote_number",
+            "quote_date",
+            "valid_until",
+            "status",
+            "source",
+            "language",
+            "customer_name",
+            "customer_type",
+            "customer_email",
+            "customer_phone",
+            "pickup_address",
+            "delivery_address",
+            "extra_addresses",
+            "requested_date",
+            "requested_time",
+            "shipment_type",
+            "colli_count",
+            "weight_kg",
+            "dimensions",
+            "special_instructions",
+            "total_km",
+            "transport_price",
+            "extra_address_price",
+            "total_excl_vat",
+            "vat_amount",
+            "total_incl_vat",
+            "responded_at",
+            "customer_comment"
+        ].join(",");
+
+        const { data, error } = await client
+            .from("quotes")
+            .select(quoteFields)
+            .eq("quote_number", quoteNumber)
+            .maybeSingle();
+
+        if (error) throw error;
+
+        if (!data) {
+            throw new Error(
+                "De offerte is niet gevonden of niet toegankelijk."
+            );
+        }
+
+        renderQuote(data);
+
+    } catch (error) {
+
+        console.error("Offerte laden:", error);
+
+        showError(
+            "De offerte kon niet worden geladen. " +
+            error.message
+        );
+    }
+}
+
+if (client) {
+
+    client.auth.onAuthStateChange((event) => {
+
+        if (event === "SIGNED_OUT") {
+
+            el("page").hidden = true;
+
+            window.location.replace(
+                "/DVK/portal/login.html"
+            );
+        }
+    });
+}
+
+loadQuote();
+
+</script>
+
+</body>
+</html>
