@@ -209,6 +209,11 @@ header .button {
         font-size: 18px;
     }
 }
+
+#previewDialog { width: min(850px, 95vw); max-height: 92vh; border: 1px solid #e2e8f0; border-radius: 9px; padding: 20px; color: #172b42; }
+#previewDialog::backdrop { background: rgba(15,23,42,.65); }
+.preview-header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
+#previewFrame { width:100%; height:65vh; border:1px solid #e2e8f0; background:white; }
 </style>
 </head>
 
@@ -299,11 +304,11 @@ header .button {
             <h2>7. Acties</h2>
 
             <p class="help">
-                Wijzigen, verzenden, interne goedkeuring
-                en betalingsverzoeken worden later toegevoegd.
+                Bekijk de offerte voordat deze wordt verzonden. Verzending, interne goedkeuring en betalingsverzoeken worden later toegevoegd.
             </p>
 
             <div class="actions">
+                <button id="previewButton" type="button" class="button secondary">Voorbeeld offerte</button>
                 <a id="editQuoteButton"
    class="button primary"
    hidden>
@@ -327,6 +332,15 @@ header .button {
     </div>
 
 </main>
+<dialog id="previewDialog" aria-labelledby="previewTitle">
+    <div class="preview-header">
+        <strong id="previewTitle">Voorbeeld offerte</strong>
+        <button id="closePreview" type="button" class="button secondary">Sluiten</button>
+    </div>
+    <p class="help">Alleen ter controle. Links zijn uitgeschakeld. Er wordt niets verzonden.</p>
+    <p id="previewMessage" role="status"></p>
+    <iframe id="previewFrame" title="Offertevoorbeeld" sandbox referrerpolicy="no-referrer" hidden></iframe>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/DVK/public/js/supabase-config.js?v=2"></script>
@@ -336,6 +350,47 @@ header .button {
 const client = window.supabaseClient;
 
 const el = id => document.getElementById(id);
+let currentQuoteNumber = null;
+let previewRequest = 0;
+
+async function previewQuote() {
+    if (!currentQuoteNumber) return;
+    const request = ++previewRequest;
+    const dialog = el("previewDialog");
+    const frame = el("previewFrame");
+    frame.hidden = true;
+    frame.srcdoc = "";
+    el("previewMessage").textContent = "Offertevoorbeeld laden...";
+    dialog.showModal();
+    try {
+        const { data, error } = await client.rpc("dvk_preview_quote", {
+            p_quote_number: currentQuoteNumber
+        });
+        if (request !== previewRequest || !dialog.open) return;
+        if (error) throw error;
+        if (typeof data !== "string" || !data.trim()) throw new Error("Geen HTML ontvangen.");
+        const doc = new DOMParser().parseFromString(data, "text/html");
+        doc.querySelectorAll("a").forEach(a => {
+            a.removeAttribute("href");
+            a.removeAttribute("target");
+            a.setAttribute("aria-disabled", "true");
+        });
+        frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src https://awjmjhvfigvcbpnabzes.supabase.co; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:24px;overflow-wrap:anywhere}a{cursor:default}</style></head><body>' + doc.body.innerHTML + '</body></html>';
+        frame.hidden = false;
+        el("previewMessage").textContent = "";
+    } catch (error) {
+        if (request !== previewRequest || !dialog.open) return;
+        el("previewMessage").textContent = "Voorbeeld kon niet worden geladen: " + error.message;
+    }
+}
+
+el("previewButton").addEventListener("click", previewQuote);
+el("closePreview").addEventListener("click", () => el("previewDialog").close());
+el("previewDialog").addEventListener("close", () => {
+    ++previewRequest;
+    el("previewFrame").srcdoc = "";
+    el("previewFrame").hidden = true;
+});
 
 function display(value) {
 
@@ -845,6 +900,7 @@ async function loadQuote() {
             );
         }
 
+        currentQuoteNumber = data.quote_number;
         renderQuote(data);
 
     } catch (error) {
@@ -863,6 +919,8 @@ if (client) {
     client.auth.onAuthStateChange((event) => {
 
         if (event === "SIGNED_OUT") {
+            currentQuoteNumber = null;
+            if (el("previewDialog").open) el("previewDialog").close();
 
             el("page").hidden = true;
 
