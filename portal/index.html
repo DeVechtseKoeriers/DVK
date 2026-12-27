@@ -890,11 +890,27 @@
           formatMoney(quote.total_incl_vat)
         ];
 
-        values.forEach(value => {
-          const td = document.createElement("td");
-          td.textContent = value;
-          tr.appendChild(td);
-        });
+        values.forEach((value, index) => {
+    const td = document.createElement("td");
+
+    if (index === 0 && quote.quote_number) {
+        const link = document.createElement("a");
+
+        link.href = "/DVK/portal/quote-detail.html?quote=" +
+            encodeURIComponent(quote.quote_number);
+
+        link.textContent = value;
+        link.style.color = "#2563eb";
+        link.style.fontWeight = "600";
+        link.style.textDecoration = "underline";
+
+        td.appendChild(link);
+    } else {
+        td.textContent = value;
+    }
+
+    tr.appendChild(td);
+});
 
         const statusCell = document.createElement("td");
         const status = document.createElement("span");
