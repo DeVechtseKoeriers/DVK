@@ -264,6 +264,8 @@
       border-left: 4px solid #16a34a;
     }
 
+    .stat-red { border-left: 4px solid #b91c1c; }
+
     /* PANELS */
 
     .panel {
@@ -613,15 +615,39 @@
           <div class="stats">
 
             <div class="stat-card stat-blue">
-              <div class="stat-label">Openstaande offertes</div>
+              <div class="stat-label">Conceptoffertes</div>
+              <div id="draftQuotes" class="stat-value">—</div>
+              <div class="stat-note">Nog niet verzonden</div>
+            </div>
+
+            <div class="stat-card stat-blue">
+              <div class="stat-label">Wacht op klantreactie</div>
               <div id="openQuotes" class="stat-value">—</div>
               <div class="stat-note">Verzonden offertes</div>
             </div>
 
             <div class="stat-card stat-orange">
-              <div class="stat-label">Geaccepteerde offertes</div>
-              <div id="acceptedQuotes" class="stat-value">—</div>
+              <div class="stat-label">Intern te beoordelen</div>
+              <div id="pendingQuotes" class="stat-value">—</div>
               <div class="stat-note">Akkoord door klant</div>
+            </div>
+
+            <div class="stat-card stat-green">
+              <div class="stat-label">Intern goedgekeurd</div>
+              <div id="approvedQuotes" class="stat-value">—</div>
+              <div class="stat-note">Interne goedkeuring</div>
+            </div>
+
+            <div class="stat-card stat-red">
+              <div class="stat-label">Intern afgewezen</div>
+              <div id="rejectedQuotes" class="stat-value">—</div>
+              <div class="stat-note">Interne afwijzing</div>
+            </div>
+
+            <div class="stat-card stat-orange">
+              <div class="stat-label">Wijzigingsverzoeken</div>
+              <div id="changeQuotes" class="stat-value">—</div>
+              <div class="stat-note">Reactie van klant</div>
             </div>
 
             <div class="stat-card stat-blue">
@@ -699,7 +725,9 @@
                     <th>Klant</th>
                     <th>Herkomst</th>
                     <th>Bedrag incl. btw</th>
-                    <th>Status</th>
+                    <th>Offertestatus</th>
+                    <th>Interne beoordeling</th>
+                    <th>Betaalvoorwaarden</th>
                   </tr>
                 </thead>
 
@@ -739,7 +767,9 @@
                     <th>Klant</th>
                     <th>Herkomst</th>
                     <th>Bedrag incl. btw</th>
-                    <th>Status</th>
+                    <th>Offertestatus</th>
+                    <th>Interne beoordeling</th>
+                    <th>Betaalvoorwaarden</th>
                   </tr>
                 </thead>
 
@@ -813,7 +843,7 @@
     };
 
     const quoteFields =
-  "quote_number,quote_date,customer_name,source,total_incl_vat,status";
+  "quote_number,quote_date,customer_name,source,total_incl_vat,status,approval_status,payment_method";
 
     const pageSize = 50;
     let quotePage = 0;
@@ -870,7 +900,7 @@
         const tr = document.createElement("tr");
         const td = document.createElement("td");
 
-        td.colSpan = 6;
+        td.colSpan = 8;
         td.className = "empty";
         td.textContent = "Geen offertes gevonden.";
 
@@ -929,39 +959,43 @@
 
         statusCell.appendChild(status);
         tr.appendChild(statusCell);
+        const reviewCell = document.createElement("td");
+        const review = document.createElement("span");
+        const reviewLabels = { PENDING: "Wacht op beoordeling", APPROVED: "Goedgekeurd", REJECTED: "Afgewezen" };
+        const reviewClasses = { PENDING: "wijzigingsverzoek", APPROVED: "geaccepteerd", REJECTED: "afgewezen" };
+        if (quote.status === "GEACCEPTEERD") {
+          review.textContent = reviewLabels[quote.approval_status] || "Onbekend";
+          review.className = "status " + (reviewClasses[quote.approval_status] || "");
+        } else { review.textContent = "—"; }
+        reviewCell.appendChild(review);
+        tr.appendChild(reviewCell);
+        const paymentCell = document.createElement("td");
+        const paymentLabels = { PREPAID: "Voorafbetaling", INVOICE: "Op factuur – 14 dagen" };
+        paymentCell.textContent = quote.approval_status === "APPROVED" && quote.status === "GEACCEPTEERD" ? (paymentLabels[quote.payment_method] || "Onbekend") : "—";
+        tr.appendChild(paymentCell);
         target.appendChild(tr);
       });
     }
 
     async function loadDashboard() {
+      const counters = [["draftQuotes", "CONCEPT", null], ["openQuotes", "VERZONDEN", null], ["pendingQuotes", "GEACCEPTEERD", "PENDING"], ["approvedQuotes", "GEACCEPTEERD", "APPROVED"], ["rejectedQuotes", "GEACCEPTEERD", "REJECTED"], ["changeQuotes", "WIJZIGINGSVERZOEK", null]];
       try {
-        const [recent, open, accepted] = await Promise.all([
-          client.from("quotes")
-            .select(quoteFields)
-            .order("created_at", { ascending: false })
-            .limit(8),
-
-          client.from("quotes")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "VERZONDEN"),
-
-          client.from("quotes")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "GEACCEPTEERD")
+        counters.forEach(([id]) => document.getElementById(id).textContent = "—");
+        const [recent, ...counts] = await Promise.all([
+          client.from("quotes").select(quoteFields)
+            .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(8),
+          ...counters.map(([, status, approval]) => {
+            let query = client.from("quotes").select("id", { count: "exact", head: true }).eq("status", status);
+            if (approval) query = query.eq("approval_status", approval);
+            return query;
+          })
         ]);
-
         if (recent.error) throw recent.error;
-        if (open.error) throw open.error;
-        if (accepted.error) throw accepted.error;
-
+        for (const result of counts) if (result.error) throw result.error;
         renderQuotes("recentQuotes", recent.data || []);
-
-        document.getElementById("openQuotes").textContent =
-          open.count ?? "—";
-
-        document.getElementById("acceptedQuotes").textContent =
-          accepted.count ?? "—";
-
+        counters.forEach(([id], index) => {
+          document.getElementById(id).textContent = counts[index].count ?? "—";
+        });
       } catch (error) {
         console.error(error);
         showError("De offertegegevens konden niet worden geladen.");
