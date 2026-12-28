@@ -228,6 +228,13 @@ header .button {
 #reviewSummary, #reviewMessage { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .approve { background:#166534; color:white; }
 .reject { background:#991b1b; color:white; }
+#paymentDialog { width:min(520px,95vw); border:1px solid #e2e8f0; border-radius:9px; padding:24px; color:#172b42; }
+#paymentDialog::backdrop { background:rgba(15,23,42,.65); }
+#paymentSummary, #paymentNotice { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+#paymentTestBadge { background:#fef3c7; color:#92400e; vertical-align:middle; margin-left:8px; }
+#paymentActions { margin-top:20px; }
+#paymentLinkBox { margin-top:18px; }
+#paymentLinkValue { width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:5px; font:inherit; }
 </style>
 </head>
 
@@ -335,10 +342,28 @@ header .button {
             <p id="reviewMessage" role="status" aria-live="polite" hidden></p>
         </section>
         <section class="panel">
-            <h2>8. Acties</h2>
+            <h2>8. Betaling <span class="status" id="paymentTestBadge" hidden>TESTMODUS</span></h2>
+            <div class="grid" id="paymentInfo"></div>
+            <p class="help" id="paymentHelp"></p>
+            <div class="actions" id="paymentActions">
+                <button id="createPaymentButton" type="button" class="button primary" hidden>Testbetaling aanmaken</button>
+                <a id="openPaymentLink" class="button primary" target="_blank" rel="noopener noreferrer" hidden>Open testbetaallink</a>
+                <button id="copyPaymentButton" type="button" class="button secondary" hidden>Testbetaallink kopiëren</button>
+                <button id="checkPaymentButton" type="button" class="button secondary" hidden>Betalingsstatus controleren</button>
+                <button id="refreshPaymentButton" type="button" class="button secondary" hidden>Vernieuwen</button>
+            </div>
+            <div id="paymentLinkBox" hidden>
+                <label class="field-label" for="paymentLinkValue">Testbetaallink</label>
+                <input id="paymentLinkValue" type="text" readonly autocomplete="off" spellcheck="false">
+            </div>
+            <p id="paymentNotice" role="status" aria-live="polite" hidden></p>
+        </section>
+
+        <section class="panel">
+            <h2>9. Acties</h2>
 
             <p class="help">
-                Bekijk de offerte voordat deze wordt verzonden. Betalingsverzoeken worden later toegevoegd.
+                Bekijk de offerte voordat deze wordt verzonden.
             </p>
 
             <div class="actions">
@@ -397,6 +422,15 @@ header .button {
         <button id="confirmReview" type="button" class="button primary">Bevestigen</button>
     </div>
 </dialog>
+<dialog id="paymentDialog" aria-labelledby="paymentTitle">
+    <h2 id="paymentTitle">Testbetaling aanmaken</h2>
+    <p id="paymentSummary"></p>
+    <p class="help">U maakt uitsluitend een Mollie-testbetaling aan. Er wordt geen echt bedrag geïncasseerd en er wordt geen e-mail verzonden.</p>
+    <div class="actions">
+        <button id="cancelPayment" type="button" class="button secondary">Annuleren</button>
+        <button id="confirmPayment" type="button" class="button primary">Testbetaling bevestigen</button>
+    </div>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/DVK/public/js/supabase-config.js?v=2"></script>
 
@@ -413,6 +447,224 @@ let sendLocked = false;
 let reviewBusy = false;
 let reviewLocked = false;
 let pendingReview = null;
+
+// Betalingen: uitsluitend testmodus. De server blijft leidend.
+const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031"]);
+const lockedPaymentStatuses = new Set(["CREATING", "OPEN", "PENDING", "AUTHORIZED", "PAID", "UNCERTAIN"]);
+const retryablePaymentStatuses = new Set(["FAILED", "CANCELED", "EXPIRED"]);
+const checkablePaymentStatuses = new Set(["OPEN", "PENDING", "AUTHORIZED", "PAID", "UNCERTAIN"]);
+const paymentLabels = {
+    CREATING: "Wordt aangemaakt (test)",
+    OPEN: "Betaalverzoek staat open (test)",
+    PENDING: "In afwachting (test)",
+    AUTHORIZED: "Geautoriseerd (test)",
+    PAID: "Testbetaling geslaagd",
+    FAILED: "Testbetaling mislukt",
+    CANCELED: "Testbetaling geannuleerd",
+    EXPIRED: "Testbetaling verlopen",
+    UNCERTAIN: "Onzeker – handmatige controle vereist"
+};
+let paymentState = { phase: "idle", row: null, count: 0 };
+let paymentReadSequence = 0;
+let paymentBusy = false;
+let paymentCreateLocked = false;
+
+function prepaidApproved(q) {
+    return q?.status === "GEACCEPTEERD" &&
+        q.approval_status === "APPROVED" && q.payment_method === "PREPAID";
+}
+function isPaymentTestQuote(q) {
+    return prepaidApproved(q) && testPaymentQuotes.has(q.quote_number);
+}
+function validPaymentAmount(q) {
+    return Number.isFinite(Number(q?.total_incl_vat)) && Number(q.total_incl_vat) > 0;
+}
+function canCreatePayment(q) {
+    return isPaymentTestQuote(q) && validPaymentAmount(q) && !paymentBusy &&
+        !paymentCreateLocked && paymentState.phase === "ready" &&
+        (!paymentState.row || retryablePaymentStatuses.has(paymentState.row.status));
+}
+function canCheckPayment(q) {
+    const row = paymentState.row;
+    return isPaymentTestQuote(q) && !paymentBusy && paymentState.phase === "ready" &&
+        row?.mode === "TEST" && checkablePaymentStatuses.has(row.status) &&
+        typeof row.mollie_payment_id === "string" && row.mollie_payment_id.startsWith("tr_");
+}
+function checkoutLink(q) {
+    const row = paymentState.row;
+    if (!isPaymentTestQuote(q) || paymentBusy || paymentState.phase !== "ready" ||
+        row?.mode !== "TEST" || row.status !== "OPEN") return null;
+    try {
+        const url = new URL(row.checkout_url);
+        return url.protocol === "https:" &&
+            (url.hostname === "mollie.com" || url.hostname.endsWith(".mollie.com")) &&
+            !url.username && !url.password ? url.href : null;
+    } catch { return null; }
+}
+function paymentNotice(message) {
+    el("paymentNotice").textContent = message;
+    el("paymentNotice").hidden = !message;
+}
+function renderPayment(q) {
+    el("paymentInfo").replaceChildren();
+    for (const id of ["createPaymentButton", "checkPaymentButton", "refreshPaymentButton", "copyPaymentButton", "openPaymentLink", "paymentLinkBox"]) el(id).hidden = true;
+    el("openPaymentLink").removeAttribute("href");
+    el("paymentLinkValue").value = "";
+    el("paymentTestBadge").hidden = !isPaymentTestQuote(q);
+
+    if (!prepaidApproved(q)) {
+        const invoice = q?.status === "GEACCEPTEERD" && q.approval_status === "APPROVED" && q.payment_method === "INVOICE";
+        addField("paymentInfo", "Betaalvoorwaarden", invoice ? "Op factuur – 14 dagen" : "Nog niet van toepassing");
+        el("paymentHelp").textContent = invoice
+            ? "Geen voorafbetaling vereist. De factuur volgt nadat het transport is uitgevoerd."
+            : "Voorafbetaling is pas mogelijk na akkoord van de klant en interne goedkeuring, indien voorafbetaling is vereist.";
+        return;
+    }
+    addField("paymentInfo", "Betaalvoorwaarden", "Voorafbetaling");
+    addField("paymentInfo", "Offertebedrag incl. btw", money(q.total_incl_vat));
+
+    if (!isPaymentTestQuote(q)) {
+        addField("paymentInfo", "Betalingsmodule", "Nog niet beschikbaar voor deze offerte");
+        el("paymentHelp").textContent = "De Mollie-module is alleen actief voor de aangewezen testoffertes. Er wordt nog geen echte betaling aangemaakt.";
+        return;
+    }
+    el("paymentHelp").textContent = "Uitsluitend testmodus: er wordt geen werkelijk bedrag geïncasseerd, geen betaalverzoek per e-mail verstuurd en geen transport ingepland.";
+    const row = paymentState.row;
+    if (paymentState.phase !== "ready") {
+        addField("paymentInfo", "Teststatus", paymentState.phase === "error" ? "Kon niet worden opgehaald" : "Wordt opgehaald…");
+    } else {
+        const status = document.createElement("span");
+        status.className = "status" + (row?.status === "PAID" ? " status-geaccepteerd" :
+            ["FAILED","CANCELED","EXPIRED"].includes(row?.status) ? " status-afgewezen" :
+            row?.status === "UNCERTAIN" ? " status-wijzigingsverzoek" :
+            row?.status === "OPEN" ? " status-verzonden" : "");
+        status.textContent = row ? (paymentLabels[row.status] || "Onbekende status – controle vereist") : "Nog geen testbetaling";
+        const field = document.createElement("div");
+        const label = document.createElement("div");
+        label.className = "field-label";
+        label.textContent = "Teststatus";
+        field.append(label, status);
+        el("paymentInfo").appendChild(field);
+
+        if (row) {
+            addField("paymentInfo", "Testbedrag", String(row.currency) === "EUR" ? money(row.amount) : display(row.amount) + " " + display(row.currency));
+            addField("paymentInfo", "Betaalprovider", "Mollie (TEST)");
+            addField("paymentInfo", "Mollie-referentie", row.mollie_payment_id);
+            addField("paymentInfo", "Aangemaakt op", formatDateTime(row.created_at));
+            addField("paymentInfo", "Laatste controle", formatDateTime(row.last_checked_at));
+            if (row.status === "PAID") addField("paymentInfo", "Testbetaling geregistreerd op", formatDateTime(row.paid_at));
+            if (row.error_message) addField("paymentInfo", "Controle-informatie", row.error_message, true);
+            if (paymentState.count > 1) addField("paymentInfo", "Aantal testregistraties", paymentState.count + " (actuele of laatste registratie getoond)");
+        }
+    }
+
+    el("refreshPaymentButton").hidden = false;
+    el("refreshPaymentButton").disabled = paymentBusy || paymentState.phase === "loading";
+    el("createPaymentButton").hidden = !canCreatePayment(q);
+    el("checkPaymentButton").hidden = !canCheckPayment(q);
+
+    const url = checkoutLink(q);
+    if (url) {
+        el("openPaymentLink").href = url;
+        el("openPaymentLink").hidden = false;
+        el("copyPaymentButton").hidden = false;
+        el("paymentLinkValue").value = url;
+        el("paymentLinkBox").hidden = false;
+    }
+    if (row?.status === "CREATING" || row?.status === "UNCERTAIN") {
+        el("paymentHelp").textContent += " Maak geen tweede betaling aan. Controleer Mollie en Supabase.";
+    }
+}
+
+async function loadPayments(q) {
+    const sequence = ++paymentReadSequence;
+    paymentState = { phase: "loading", row: null, count: 0 };
+    renderPayment(q);
+    if (!isPaymentTestQuote(q)) return;
+    try {
+        const { data, error, count } = await client.from("payments")
+            .select("id,quote_id,mollie_payment_id,amount,currency,status,mode,checkout_url,created_at,paid_at,last_checked_at,error_message", { count: "exact" })
+            .eq("quote_id", q.id)
+            .eq("mode", "TEST")
+            .order("created_at", { ascending: false });
+        if (sequence !== paymentReadSequence || currentQuote?.id !== q.id) return;
+        if (error || !Array.isArray(data) || (typeof count === "number" && count > data.length)) throw new Error("Betalingsgegevens niet volledig beschikbaar");
+        // Toon een actieve of afgeronde registratie vóór oude mislukte pogingen.
+        // Onbekende statussen blokkeren een nieuwe poging eveneens.
+        const row = data.find(p => lockedPaymentStatuses.has(p.status))
+            || data.find(p => !retryablePaymentStatuses.has(p.status))
+            || data[0] || null;
+        paymentState = { phase: "ready", row, count: data.length };
+    } catch {
+        if (sequence !== paymentReadSequence || currentQuote?.id !== q.id) return;
+        paymentState = { phase: "error", row: null, count: 0 };
+    }
+    renderPayment(q);
+}
+
+async function runPaymentAction(kind) {
+    const q = currentQuote;
+    const creating = kind === "create";
+    if (creating ? !canCreatePayment(q) : !canCheckPayment(q)) return;
+    paymentBusy = true;
+    if (creating) paymentCreateLocked = true;
+    renderPayment(q);
+    paymentNotice(creating ? "Testbetaling wordt aangemaakt…" : "Betalingsstatus wordt bij Mollie gecontroleerd…");
+    let confirmed = false;
+    try {
+        const { data, error } = await client.functions.invoke(
+            creating ? "dvk-create-payment" : "dvk-check-payment",
+            { body: { action: creating ? "create_payment" : "check_payment", quote_number: q.quote_number } }
+        );
+        confirmed = !error && data?.success === true;
+    } catch {
+        confirmed = false;
+    } finally {
+        if (currentQuote?.id === q.id) await loadPayments(q);
+        paymentBusy = false;
+        if (currentQuote?.id === q.id) {
+            renderPayment(q);
+            const row = paymentState.row;
+            if (paymentState.phase !== "ready") {
+                paymentNotice("Actuele betalingsstatus niet geladen. Controleer de registratie in Supabase en Mollie; maak geen nieuwe betaling aan.");
+            } else if (confirmed && row) {
+                paymentNotice("Status bijgewerkt: " + (paymentLabels[row.status] || "Onbekende status – controle vereist") + ".");
+            } else {
+                paymentNotice("De actie is niet bevestigd. De opgeslagen status staat hierboven. Controleer Mollie en Supabase voordat u opnieuw probeert.");
+            }
+        }
+    }
+}
+
+el("createPaymentButton").addEventListener("click", () => {
+    if (!canCreatePayment(currentQuote)) return;
+    el("paymentSummary").textContent = "Offerte: " + currentQuote.quote_number + "\nTestbedrag: " + money(currentQuote.total_incl_vat);
+    el("paymentDialog").showModal();
+});
+el("cancelPayment").addEventListener("click", () => el("paymentDialog").close());
+el("confirmPayment").addEventListener("click", () => {
+    el("paymentDialog").close();
+    runPaymentAction("create");
+});
+el("checkPaymentButton").addEventListener("click", () => runPaymentAction("check"));
+el("refreshPaymentButton").addEventListener("click", () => {
+    if (!isPaymentTestQuote(currentQuote) || paymentBusy || paymentState.phase === "loading") return;
+    paymentNotice("");
+    loadPayments(currentQuote);
+});
+el("copyPaymentButton").addEventListener("click", async () => {
+    const url = checkoutLink(currentQuote);
+    if (!url) return;
+    try {
+        await navigator.clipboard.writeText(url);
+        paymentNotice("Testbetaallink gekopieerd. Verstuur deze niet aan echte klanten.");
+    } catch {
+        el("paymentLinkValue").focus();
+        el("paymentLinkValue").select();
+        paymentNotice("Kopieer de geselecteerde testbetaallink met Ctrl+C of Cmd+C.");
+    }
+});
+
 
 function canReview(q) {
     return q?.status === "GEACCEPTEERD" && q.approval_status === "PENDING" && !reviewBusy && !reviewLocked;
@@ -1044,6 +1296,7 @@ async function loadQuote() {
         }
 
         const quoteFields = [
+            "id",
             "quote_number",
             "quote_date",
             "valid_until",
@@ -1098,6 +1351,7 @@ async function loadQuote() {
 
         currentQuoteNumber = data.quote_number;
         renderQuote(data);
+        await loadPayments(data);
 
     } catch (error) {
 
@@ -1117,6 +1371,8 @@ if (client) {
         if (event === "SIGNED_OUT") {
             currentQuoteNumber = null;
             currentQuote = null;
+            paymentReadSequence++;
+            if (el("paymentDialog").open) el("paymentDialog").close();
             if (el("reviewDialog").open) el("reviewDialog").close();
             if (el("sendDialog").open) el("sendDialog").close();
             if (el("previewDialog").open) el("previewDialog").close();
