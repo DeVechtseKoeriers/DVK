@@ -219,6 +219,15 @@ header .button {
 #sendDialog::backdrop { background: rgba(15,23,42,.65); }
 #sendSummary { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 #sendMessage { margin-top: 16px; line-height: 1.6; }
+#reviewDialog { width:min(520px,95vw); border:1px solid #e2e8f0; border-radius:9px; padding:24px; color:#172b42; }
+#reviewDialog::backdrop { background:rgba(15,23,42,.65); }
+#reviewControls { margin-top:24px; }
+#reviewControls label { display:block; font-size:13px; font-weight:bold; margin:12px 0 7px; }
+#reviewPayment, #reviewNote { width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:5px; font:inherit; }
+#reviewNote { min-height:90px; resize:vertical; }
+#reviewSummary, #reviewMessage { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+.approve { background:#166534; color:white; }
+.reject { background:#991b1b; color:white; }
 </style>
 </head>
 
@@ -306,10 +315,30 @@ header .button {
 
         <section class="panel">
 
-            <h2>7. Acties</h2>
+            <h2>7. Interne beoordeling</h2>
+            <div class="grid" id="reviewInfo"></div>
+            <div id="reviewControls" hidden>
+                <label for="reviewPayment">Betaalvoorwaarden bij goedkeuring</label>
+                <select id="reviewPayment">
+                    <option value="">Selecteer betaalvoorwaarden</option>
+                    <option value="PREPAID">Voorafbetaling</option>
+                    <option value="INVOICE">Op factuur – 14 dagen (vaste zakelijke klant)</option>
+                </select>
+                <label for="reviewNote">Interne opmerking (verplicht bij afwijzing)</label>
+                <textarea id="reviewNote" maxlength="2000"></textarea>
+                <p class="help">Controleer eerst de beschikbaarheid. Deze beoordeling verstuurt geen e-mail of betaalverzoek en plant geen transport in.</p>
+                <div class="actions">
+                    <button id="approveButton" type="button" class="button approve">Goedkeuren</button>
+                    <button id="rejectButton" type="button" class="button reject">Afwijzen</button>
+                </div>
+            </div>
+            <p id="reviewMessage" role="status" aria-live="polite" hidden></p>
+        </section>
+        <section class="panel">
+            <h2>8. Acties</h2>
 
             <p class="help">
-                Bekijk de offerte voordat deze wordt verzonden. Interne goedkeuring en betalingsverzoeken worden later toegevoegd.
+                Bekijk de offerte voordat deze wordt verzonden. Betalingsverzoeken worden later toegevoegd.
             </p>
 
             <div class="actions">
@@ -359,6 +388,15 @@ header .button {
     </div>
 </dialog>
 
+<dialog id="reviewDialog" aria-labelledby="reviewTitle">
+    <h2 id="reviewTitle">Beoordeling bevestigen</h2>
+    <p id="reviewSummary"></p>
+    <p class="help">De beoordeling kan momenteel niet via het portaal worden teruggedraaid.</p>
+    <div class="actions">
+        <button id="cancelReview" type="button" class="button secondary">Annuleren</button>
+        <button id="confirmReview" type="button" class="button primary">Bevestigen</button>
+    </div>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/DVK/public/js/supabase-config.js?v=2"></script>
 
@@ -372,6 +410,71 @@ let previewRequest = 0;
 let currentQuote = null;
 let sendBusy = false;
 let sendLocked = false;
+let reviewBusy = false;
+let reviewLocked = false;
+let pendingReview = null;
+
+function canReview(q) {
+    return q?.status === "GEACCEPTEERD" && q.approval_status === "PENDING" && !reviewBusy && !reviewLocked;
+}
+function reviewNotice(message) {
+    el("reviewMessage").textContent = message;
+    el("reviewMessage").hidden = false;
+}
+function renderReview(q) {
+    el("reviewInfo").replaceChildren();
+    const labels = { PENDING: "Wacht op beoordeling", APPROVED: "Goedgekeurd", REJECTED: "Afgewezen" };
+    const payments = { PREPAID: "Voorafbetaling", INVOICE: "Op factuur – 14 dagen" };
+    addField("reviewInfo", "Interne status", q.status !== "GEACCEPTEERD" && q.approval_status === "PENDING" ? "Nog niet van toepassing" : labels[q.approval_status] || display(q.approval_status));
+    addField("reviewInfo", "Betaalvoorwaarden", payments[q.payment_method] || display(q.payment_method));
+    if (q.approval_status === "APPROVED") {
+        addField("reviewInfo", "Goedgekeurd op", formatDateTime(q.approved_at));
+        addField("reviewInfo", "Goedgekeurd door (gebruikers-ID)", q.approved_by);
+    } else if (q.approval_status === "REJECTED") {
+        addField("reviewInfo", "Afgewezen op", formatDateTime(q.rejected_at));
+        addField("reviewInfo", "Afgewezen door (gebruikers-ID)", q.rejected_by);
+    }
+    if (q.approval_status !== "PENDING") addField("reviewInfo", "Interne opmerking", q.approval_note, true);
+    el("reviewControls").hidden = !canReview(q);
+    const privateCustomer = String(q.customer_type).toLowerCase() === "particulier";
+    el("reviewPayment").querySelector('[value="INVOICE"]').disabled = privateCustomer;
+    el("reviewPayment").querySelector('[value="INVOICE"]').hidden = privateCustomer;
+    el("reviewPayment").value = privateCustomer ? "PREPAID" : "";
+    el("reviewPayment").disabled = privateCustomer;
+}
+function openReview(decision) {
+    if (!canReview(currentQuote)) return;
+    const note = el("reviewNote").value.trim();
+    const payment = decision === "APPROVED" ? el("reviewPayment").value : null;
+    if (decision === "APPROVED" && !["PREPAID", "INVOICE"].includes(payment)) return reviewNotice("Selecteer eerst de betaalvoorwaarden.");
+    if (decision === "REJECTED" && !note) return reviewNotice("Een reden voor afwijzing is verplicht.");
+    pendingReview = { p_quote_number: currentQuote.quote_number, p_decision: decision, p_payment_method: payment, p_note: note || null };
+    el("reviewSummary").textContent = ["Offerte: " + currentQuote.quote_number, "Klant: " + display(currentQuote.customer_name), "Totaal incl. btw: " + money(currentQuote.total_incl_vat), "Beslissing: " + (decision === "APPROVED" ? "Goedkeuren" : "Afwijzen"), "Betaalvoorwaarden: " + (payment === "PREPAID" ? "Voorafbetaling" : payment === "INVOICE" ? "Op factuur – 14 dagen" : "Niet van toepassing"), "Opmerking: " + display(note)].join("\n");
+    el("reviewDialog").showModal();
+}
+el("approveButton").addEventListener("click", () => openReview("APPROVED"));
+el("rejectButton").addEventListener("click", () => openReview("REJECTED"));
+el("cancelReview").addEventListener("click", () => el("reviewDialog").close());
+el("reviewDialog").addEventListener("close", () => { pendingReview = null; });
+el("confirmReview").addEventListener("click", async () => {
+    if (!pendingReview || !canReview(currentQuote)) return;
+    const request = pendingReview;
+    reviewBusy = true;
+    reviewLocked = true;
+    el("reviewDialog").close();
+    el("reviewControls").hidden = true;
+    reviewNotice("Beoordeling wordt verwerkt...");
+    try {
+        const { data, error } = await client.rpc("dvk_review_quote", request);
+        reviewNotice(error || data !== true ? "Beoordeling niet bevestigd: " + (error?.message || "Onbekend resultaat") + ". Controleer de actuele status." : "Beoordeling opgeslagen.");
+    } catch (error) {
+        reviewNotice("Beoordeling niet bevestigd. Controleer de actuele status voordat u opnieuw probeert.");
+    } finally {
+        reviewBusy = false;
+        await loadQuote();
+        if (currentQuote?.approval_status === "PENDING") reviewNotice(el("reviewMessage").textContent + " Vernieuw de pagina voordat u opnieuw probeert.");
+    }
+});
 
 function canSend(q) {
     return q && String(q.status).toUpperCase() === "CONCEPT" &&
@@ -885,6 +988,7 @@ if (status === "CONCEPT") {
         true
     );
 
+    renderReview(quote);
     el("loading").hidden = true;
     el("page").hidden = false;
 }
@@ -968,7 +1072,14 @@ async function loadQuote() {
             "total_incl_vat",
             "responded_at",
             "customer_comment",
-            "send_status"
+            "send_status",
+            "approval_status",
+            "payment_method",
+            "approved_at",
+            "approved_by",
+            "rejected_at",
+            "rejected_by",
+            "approval_note"
         ].join(",");
 
         const { data, error } = await client
@@ -1006,6 +1117,7 @@ if (client) {
         if (event === "SIGNED_OUT") {
             currentQuoteNumber = null;
             currentQuote = null;
+            if (el("reviewDialog").open) el("reviewDialog").close();
             if (el("sendDialog").open) el("sendDialog").close();
             if (el("previewDialog").open) el("previewDialog").close();
 
