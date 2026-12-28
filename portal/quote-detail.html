@@ -214,6 +214,11 @@ header .button {
 #previewDialog::backdrop { background: rgba(15,23,42,.65); }
 .preview-header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
 #previewFrame { width:100%; height:65vh; border:1px solid #e2e8f0; background:white; }
+.button:disabled { opacity: .55; cursor: not-allowed; }
+#sendDialog { width: min(520px, 95vw); border: 1px solid #e2e8f0; border-radius: 9px; padding: 24px; color: #172b42; }
+#sendDialog::backdrop { background: rgba(15,23,42,.65); }
+#sendSummary { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+#sendMessage { margin-top: 16px; line-height: 1.6; }
 </style>
 </head>
 
@@ -304,7 +309,7 @@ header .button {
             <h2>7. Acties</h2>
 
             <p class="help">
-                Bekijk de offerte voordat deze wordt verzonden. Verzending, interne goedkeuring en betalingsverzoeken worden later toegevoegd.
+                Bekijk de offerte voordat deze wordt verzonden. Interne goedkeuring en betalingsverzoeken worden later toegevoegd.
             </p>
 
             <div class="actions">
@@ -314,6 +319,7 @@ header .button {
    hidden>
     Offerte wijzigen
 </a>
+                <button id="sendButton" type="button" class="button primary" hidden>Offerte verzenden</button>
 
                 <a class="button secondary"
                    href="/DVK/portal/index.html">
@@ -326,6 +332,7 @@ header .button {
                 </a>
 
             </div>
+            <p id="sendMessage" role="status" aria-live="polite" hidden></p>
 
         </section>
 
@@ -342,6 +349,16 @@ header .button {
     <iframe id="previewFrame" title="Offertevoorbeeld" sandbox referrerpolicy="no-referrer" hidden></iframe>
 </dialog>
 
+<dialog id="sendDialog" aria-labelledby="sendTitle">
+    <h2 id="sendTitle">Offerte verzenden</h2>
+    <p>Wilt u deze offerte daadwerkelijk per e-mail verzenden?</p>
+    <p id="sendSummary"></p>
+    <div class="actions">
+        <button id="cancelSend" type="button" class="button secondary">Annuleren</button>
+        <button id="confirmSend" type="button" class="button primary">Verzenden bevestigen</button>
+    </div>
+</dialog>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/DVK/public/js/supabase-config.js?v=2"></script>
 
@@ -352,6 +369,67 @@ const client = window.supabaseClient;
 const el = id => document.getElementById(id);
 let currentQuoteNumber = null;
 let previewRequest = 0;
+let currentQuote = null;
+let sendBusy = false;
+let sendLocked = false;
+
+function canSend(q) {
+    return q && String(q.status).toUpperCase() === "CONCEPT" &&
+        String(q.source).toUpperCase() === "MANUAL" &&
+        q.send_status === "NOT_STARTED" &&
+        typeof q.customer_email === "string" && q.customer_email.trim() &&
+        !sendBusy && !sendLocked;
+}
+
+function sendNotice(message) {
+    el("sendMessage").textContent = message;
+    el("sendMessage").hidden = false;
+}
+
+el("sendButton").addEventListener("click", () => {
+    if (!canSend(currentQuote)) return;
+    el("sendSummary").textContent = [
+        "Offerte: " + currentQuote.quote_number,
+        "Klant: " + display(currentQuote.customer_name),
+        "E-mail: " + currentQuote.customer_email,
+        "Totaal incl. btw: " + money(currentQuote.total_incl_vat)
+    ].join("\n");
+    el("sendDialog").showModal();
+});
+el("cancelSend").addEventListener("click", () => el("sendDialog").close());
+el("confirmSend").addEventListener("click", async () => {
+    if (!canSend(currentQuote)) return;
+    const quoteNumber = currentQuote.quote_number;
+    sendBusy = true;
+    sendLocked = true;
+    el("sendDialog").close();
+    el("sendButton").disabled = true;
+    el("editQuoteButton").hidden = true;
+    sendNotice("Verzendaanvraag wordt verwerkt...");
+    try {
+        const { data, error } = await client.functions.invoke("dvk-send-quote", {
+            body: { action: "send_quote", quote_number: quoteNumber }
+        });
+        if (error || data?.success !== true) {
+            const status = error?.context?.status;
+            sendNotice(status === 409
+                ? "Verzending geblokkeerd (409). Controleer de actuele status; verzend niet opnieuw."
+                : "Verzending niet bevestigd. Controleer Supabase en Resend voordat u opnieuw probeert.");
+        } else {
+            sendNotice("Verzendaanvraag geaccepteerd. De actuele status wordt opgehaald...");
+        }
+        await loadQuote();
+        if (currentQuote?.status === "VERZONDEN") {
+            sendNotice("Offerte staat op VERZONDEN. Controleer indien nodig de aflevering in Resend.");
+        } else if (!error && data?.success === true) {
+            sendNotice("Verzendaanvraag geaccepteerd, maar verzending nog niet bevestigd. Vernieuw de pagina later; verzend niet opnieuw.");
+        }
+    } catch (error) {
+        sendNotice("Verzending niet bevestigd. Controleer Supabase en Resend; verzend niet opnieuw.");
+    } finally {
+        sendBusy = false;
+    }
+});
 
 async function previewQuote() {
     if (!currentQuoteNumber) return;
@@ -589,6 +667,12 @@ function showError(message) {
 }
 
 function renderQuote(quote) {
+    currentQuote = quote;
+    for (const id of ["quoteInfo", "customerInfo", "transportInfo", "shipmentInfo", "priceInfo", "responseInfo"]) {
+        el(id).replaceChildren();
+    }
+    el("sendButton").hidden = !canSend(quote);
+    el("sendButton").disabled = !canSend(quote);
 
     document.title =
         quote.quote_number + " | DVK Transport Management";
@@ -601,7 +685,7 @@ function renderQuote(quote) {
     el("quoteStatus").textContent = status;
     const editButton = el("editQuoteButton");
 
-editButton.hidden = status !== "CONCEPT";
+editButton.hidden = status !== "CONCEPT" || sendLocked || (quote.send_status != null && quote.send_status !== "NOT_STARTED");
 
 if (status === "CONCEPT") {
     editButton.href =
@@ -883,7 +967,8 @@ async function loadQuote() {
             "vat_amount",
             "total_incl_vat",
             "responded_at",
-            "customer_comment"
+            "customer_comment",
+            "send_status"
         ].join(",");
 
         const { data, error } = await client
@@ -920,6 +1005,8 @@ if (client) {
 
         if (event === "SIGNED_OUT") {
             currentQuoteNumber = null;
+            currentQuote = null;
+            if (el("sendDialog").open) el("sendDialog").close();
             if (el("previewDialog").open) el("previewDialog").close();
 
             el("page").hidden = true;
