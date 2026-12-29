@@ -149,7 +149,7 @@
   <main>
     <h1>Track &amp; Trace</h1>
     <p class="intro">Volg de status van uw testtransport.</p>
-    <div class="notice"><strong>Uitsluitend test:</strong> deze pagina toont een gesimuleerd transport. Er wordt geen echte rit gevolgd en er is geen aflevering bevestigd.</div>
+    <div class="notice"><strong>Uitsluitend test:</strong> deze pagina toont een gesimuleerd transport. Er wordt geen echte rit gevolgd. Eventuele afleverbevestigingen zijn uitsluitend tests.</div>
 
     <section class="panel" aria-labelledby="lookup-title">
       <h2 id="lookup-title">Transport volgen</h2>
@@ -186,7 +186,7 @@
 
       <h2>Statusgeschiedenis</h2>
       <ol id="timeline" class="timeline"></ol>
-      <p class="footer-note">Alle tijden worden weergegeven in de Nederlandse tijdzone (Europe/Amsterdam). Dit overzicht bevat geen live GPS-gegevens of afleverbevestiging.</p>
+      <p class="footer-note">Alle tijden worden weergegeven in de Nederlandse tijdzone (Europe/Amsterdam). Dit overzicht bevat geen live GPS-gegevens of privé-afleverdocumenten.</p>
     </section>
 
     <footer>De Vechtse Koeriers · Track &amp; Trace-testomgeving</footer>
@@ -209,7 +209,8 @@
         ["ARRIVED_EXTRA", "Aangekomen bij extra adres", "De aankomst bij de tussenstop is als test geregistreerd."],
         ["EXTRA_STOP_COMPLETED", "Extra stop afgerond", "De tussenstop is als test afgerond."],
         ["EN_ROUTE_DELIVERY", "Onderweg naar bezorgadres", "De testchauffeur is onderweg naar het bezorgadres."],
-        ["ARRIVED_DELIVERY", "Aangekomen bij bezorgadres", "De aankomst is als test geregistreerd. De zending is nog niet als afgeleverd bevestigd."]
+        ["ARRIVED_DELIVERY", "Aangekomen bij bezorgadres", "De aankomst is als test geregistreerd. De zending is nog niet als afgeleverd bevestigd."],
+        ["DELIVERED_TEST", "Afgeleverd (test)", "De testaflevering is geregistreerd. Dit is geen bewijs van een echte levering."]
       ];
       const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const FORMATTER = new Intl.DateTimeFormat("nl-NL", {
