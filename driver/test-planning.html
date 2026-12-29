@@ -37,6 +37,22 @@ h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
 .notice{line-height:1.5;border-radius:6px;background:#e8eef4;color:#172b42;padding:14px 16px;margin:14px 0}
 .notice.error{background:#fee2e2;color:#991b1b}
 @media(max-width:540px){main{margin:20px auto;padding:0 12px}header{padding:16px}.heading{align-items:flex-start}.card{padding:16px}.grid{grid-template-columns:1fr;gap:14px}.full{grid-column:auto}.button{min-height:44px}}
+.execution{border:1px solid #d6e0ea;border-radius:8px;background:#f8fafc;padding:16px;margin:0 0 20px}
+.execution-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.execution h3,.history h3{margin:0 0 10px;font-size:15px}
+.execution-status{font-size:17px;font-weight:700;line-height:1.4;margin:0 0 6px}
+.execution .help{margin:8px 0 0}
+.execution .button{min-height:44px}
+.status.blue{background:#dbeafe;color:#1e40af}
+.notice.success{background:#dcfce7;color:#166534}
+.history{border-top:1px solid #e2e8f0;margin-top:18px;padding-top:16px}
+.history-list{list-style:none;padding:0;margin:0}
+.history-item{position:relative;padding:0 0 16px 27px;line-height:1.45}
+.history-item::before{content:"";position:absolute;left:4px;top:6px;width:10px;height:10px;background:#22c55e;border-radius:50%}
+.history-item:not(:last-child)::after{content:"";position:absolute;left:8px;top:20px;bottom:2px;width:2px;background:#d9e3ed}
+.history-item:last-child{padding-bottom:0}
+.history-time{font-size:12px;color:#64748b;margin-top:3px}
+@media(max-width:540px){.execution-head .button{width:100%}.execution{padding:14px}}
 </style>
 </head>
 <body>
@@ -61,6 +77,29 @@ const el=id=>document.getElementById(id);
 const client=window.supabaseClient;
 const zone="Europe/Amsterdam";
 let userId=null,busy=false,sequence=0;
+const pilot="DVK-TR-2026-036";
+const stages=[
+  {id:"READY",label:"Gereed voor uitvoering",action:null},
+  {id:"EN_ROUTE_PICKUP",label:"Onderweg naar ophaaladres",action:"Start testtransport"},
+  {id:"ARRIVED_PICKUP",label:"Aangekomen bij ophaaladres",action:"Registreer aankomst ophaaladres"},
+  {id:"PICKED_UP",label:"Zending opgehaald",action:"Registreer zending opgehaald"},
+  {id:"EN_ROUTE_EXTRA",label:"Onderweg naar extra adres",action:"Vertrek naar extra adres"},
+  {id:"ARRIVED_EXTRA",label:"Aangekomen bij extra adres",action:"Registreer aankomst extra adres"},
+  {id:"EXTRA_STOP_COMPLETED",label:"Extra stop afgerond",action:"Registreer extra stop afgerond"},
+  {id:"EN_ROUTE_DELIVERY",label:"Onderweg naar bezorgadres",action:"Vertrek naar bezorgadres"},
+  {id:"ARRIVED_DELIVERY",label:"Aangekomen bij bezorgadres",action:"Registreer aankomst bezorgadres"}
+];
+function validateExecution(e){
+ if(!e||e.order_number!==pilot||e.mode!=="TEST"||!Number.isInteger(e.event_no)||e.event_no<1||e.event_no>stages.length)return false;
+ const index=e.event_no-1;
+ if(e.status!==stages[index].id||e.next_status!==(stages[index+1]?.id??null))return false;
+ if(!Array.isArray(e.history)||e.history.length!==e.event_no)return false;
+ return e.history.every((h,i)=>h&&h.event_no===i+1&&h.status===stages[i].id&&
+  typeof h.recorded_at==="string"&&Number.isFinite(Date.parse(h.recorded_at)));
+}
+function eventDate(v){
+ return new Intl.DateTimeFormat("nl-NL",{timeZone:zone,day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date(v));
+}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function value(v){return v===null||v===undefined||v===""?"—":String(v)}
 function formatDate(v){
@@ -74,8 +113,8 @@ if(a&&typeof a==="object"){const address=a.address??a.full_address??a.formatted_
 return a===null||a===undefined?"":String(a);
 }).filter(Boolean);
 }
-function notice(text,error=false){
-const n=el("notice");n.textContent=text;n.className="notice"+(error?" error":"");n.hidden=!text;
+function notice(text,error=false,success=false){
+const n=el("notice");n.textContent=text;n.className="notice"+(error?" error":success?" success":"");n.hidden=!text;
 }
 function field(parent,label,text,full=false){
 const n=node("div",undefined,full?"full":undefined);
@@ -88,7 +127,41 @@ const details=node("div");
 details.append(node("div",label,"label"),node("div",value(address),"value"));
 n.append(node("div",String(i),"stop-marker"),details);parent.appendChild(n);
 }
-function render(o){
+function renderExecution(e){
+ const panel=node("section",undefined,"execution");
+ panel.setAttribute("aria-label","Testuitvoering");
+ panel.appendChild(node("h3","Uitvoeringsstatus (test)"));
+ if(!e){
+  panel.appendChild(node("p","Uitvoeringsstatus niet beschikbaar. Vernieuw de pagina. Er kunnen nu geen statussen worden gewijzigd.","help"));
+  return panel;
+ }
+ const current=stages[e.event_no-1],next=stages[e.event_no];
+ const head=node("div",undefined,"execution-head"),currentWrap=node("div");
+ currentWrap.append(node("p",current.label,"execution-status"),node("span","Stap "+e.event_no+" van "+stages.length+" · Testregistratie","status blue"));
+ head.appendChild(currentWrap);
+ if(next){
+  const button=node("button",next.action,"button primary");button.type="button";button.id="advanceStatus";
+  button.addEventListener("click",()=>advance(e));
+  head.appendChild(button);
+ }
+ panel.appendChild(head);
+ panel.appendChild(node("p",next?"Volgende status: "+next.label+". Dit is uitsluitend een simulatie.":"Laatste beschikbare teststatus bereikt. De afleverbevestiging volgt in een aparte testfase.","help"));
+ return panel;
+}
+function renderHistory(e){
+ const section=node("section",undefined,"history");
+ section.appendChild(node("h3","Statusgeschiedenis (test)"));
+ if(!e){section.appendChild(node("p","Geen statushistorie beschikbaar.","help"));return section}
+ const list=node("ol",undefined,"history-list");
+ e.history.forEach((h,i)=>{
+  const item=node("li",undefined,"history-item");
+  item.append(node("strong",stages[i].label),node("div",eventDate(h.recorded_at),"history-time"));
+  list.appendChild(item);
+ });
+ section.appendChild(list);
+ return section;
+}
+function render(o,e){
 const card=node("article",undefined,"card");
 const header=node("div",undefined,"card-header");
 const title=node("div");title.append(node("h2",o.order_number),node("p","Offerte "+value(o.quote_number),"order-label"));
@@ -107,8 +180,8 @@ for(const a of extras(o.extra_addresses))stop(route,i++,"Extra adres",a);
 stop(route,i,"Bezorgen",o.delivery_address);
 const details=node("div");
 field(details,"Bijzonderheden",o.special_instructions);
-const help=node("p","Administratieve testopdracht. Track & Trace en uitvoeringsstatussen zijn in deze fase nog niet actief.","help");
-card.append(header,grid,route,details,help);return card;
+const help=node("p","Administratieve testopdracht. De uitvoeringsstatussen zijn uitsluitend tests. Publieke Track & Trace, echte ritten, GPS-controle en afleverbevestigingen zijn nog niet gekoppeld.","help");
+card.append(header,renderExecution(e),grid,route,details,renderHistory(e),help);return card;
 }
 function clear(){
 el("orders").replaceChildren();el("orders").hidden=true;
@@ -118,25 +191,65 @@ userId=null;sequence++;busy=false;clear();el("refresh").disabled=true;
 notice("Log in bij het chauffeursportaal om je testtransporten te bekijken.");
 window.location.replace("/DVK/driver/login.html");
 }
-async function loadOrders(){
+async function loadOrders(action=null){
 if(!userId||busy)return;
 const request=++sequence,owner=userId;
+const active=()=>request===sequence&&owner===userId;
 busy=true;clear();el("refresh").disabled=true;notice("Jouw testtransporten worden opgehaald…");
 try{
-const {data,error}=await client.rpc("dvk_my_test_transport_orders");
-if(request!==sequence||owner!==userId)return;
-if(error||!Array.isArray(data))throw new Error("Niet beschikbaar");
-if(data.some(row=>row.order_number!=="DVK-TR-2026-036"||row.quote_number!=="DVK-2026-036"||row.transport_status!=="CONFIRMED"))throw new Error("Onverwachte opdracht");
-if(data.length===0){notice("Er zijn nog geen bevestigde testtransporten aan jou toegewezen.");return}
-for(const row of data)el("orders").appendChild(render(row));
-el("orders").hidden=false;notice("");
+ const {data,error}=await client.rpc("dvk_my_test_transport_orders");
+ if(!active())return;
+ if(error||!Array.isArray(data))throw new Error("Niet beschikbaar");
+ if(data.length>1||data.some(row=>!row||row.order_number!==pilot||row.quote_number!=="DVK-2026-036"||row.transport_status!=="CONFIRMED"))throw new Error("Onverwachte opdracht");
+ if(data.length===0){notice("Er zijn nog geen bevestigde testtransporten aan jou toegewezen.");return}
+ let execution=null;
+ try{
+  const result=await client.rpc("dvk_my_test_execution");
+  if(!active())return;
+  if(!result.error&&validateExecution(result.data))execution=result.data;
+ }catch{if(!active())return}
+ if(!active())return;
+ el("orders").appendChild(render(data[0],execution));
+ el("orders").hidden=false;
+ if(action){
+  const registered=execution?.history[action.expectedNo-1]?.status===action.expectedStatus;
+  if(registered)notice("Teststatus geregistreerd: "+stages[action.expectedNo-1].label+".",false,true);
+  else notice("De actie is niet bevestigd. Controleer de weergegeven status voordat je opnieuw probeert.",true);
+ }else if(!execution){
+  notice("De opdracht is zichtbaar, maar de testuitvoering kon niet worden opgehaald.",true);
+ }else notice("");
 }catch(err){
-if(request===sequence&&owner===userId){clear();notice("Je testtransporten konden niet worden opgehaald. Controleer of je als actieve testchauffeur bent geregistreerd of probeer opnieuw.",true)}
+ if(active()){clear();notice(action?"De actie kon niet worden bevestigd. Vernieuw de pagina voordat je opnieuw probeert.":"Je testtransporten konden niet worden opgehaald. Controleer of je als actieve testchauffeur bent geregistreerd of probeer opnieuw.",true)}
 }finally{
-if(request===sequence&&owner===userId){busy=false;el("refresh").disabled=false}
+ if(active()){busy=false;el("refresh").disabled=false}
 }
 }
-el("refresh").addEventListener("click",loadOrders);
+async function advance(snapshot){
+ if(!userId||busy||!validateExecution(snapshot)||snapshot.next_status===null)return;
+ const owner=userId,request=++sequence;
+ busy=true;
+ const button=el("advanceStatus");
+ if(button)button.disabled=true;
+ el("refresh").disabled=true;
+ notice("Teststatus wordt geregistreerd…");
+ const action={expectedNo:snapshot.event_no+1,expectedStatus:snapshot.next_status};
+ try{
+  await client.rpc("dvk_advance_test_execution",{
+   p_order_number:pilot,
+   p_expected_event_no:snapshot.event_no,
+   p_next_status:snapshot.next_status
+  });
+ }catch{
+  // Geen automatische herhaling: de eerste actie kan toch zijn opgeslagen.
+ }finally{
+  if(request===sequence&&owner===userId){
+   busy=false;
+   // Alleen de opnieuw opgehaalde databasehistorie bevestigt een statusactie.
+   await loadOrders(action);
+  }
+ }
+}
+el("refresh").addEventListener("click",()=>loadOrders());
 async function start(){
 try{
 if(!client)throw new Error("Supabase-configuratie ontbreekt");
