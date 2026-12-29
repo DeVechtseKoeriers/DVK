@@ -232,7 +232,7 @@ header .button {
 #paymentDialog::backdrop { background:rgba(15,23,42,.65); }
 #resumePaymentDialog { width:min(520px,95vw); border:1px solid #e2e8f0; border-radius:9px; padding:24px; color:#172b42; }
 #resumePaymentDialog::backdrop { background:rgba(15,23,42,.65); }
-#paymentSummary, #paymentNotice { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+#paymentSummary, #paymentNotice, #transportConfirmationSummary, #transportConfirmationNotice { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 #paymentTestBadge { background:#fef3c7; color:#92400e; vertical-align:middle; margin-left:8px; }
 #paymentActions { margin-top:20px; }
 #paymentLinkBox { margin-top:18px; }
@@ -367,8 +367,10 @@ header .button {
             <div class="grid" id="transportOrderInfo" aria-live="polite"></div>
             <p class="help" id="transportPlanningHelp"></p>
             <div class="actions">
+                <button id="sendTransportConfirmationButton" type="button" class="button primary" hidden>Testtransportbevestiging versturen</button>
                 <button id="refreshTransportButton" type="button" class="button secondary" hidden>Planning vernieuwen</button>
             </div>
+            <p id="transportConfirmationNotice" role="status" aria-live="polite" hidden></p>
         </section>
 
         <section class="panel">
@@ -452,6 +454,15 @@ header .button {
         <button id="confirmResumePayment" type="button" class="button primary">Testproces hervatten</button>
     </div>
 </dialog>
+<dialog id="transportConfirmationDialog" aria-labelledby="transportConfirmationTitle">
+    <h2 id="transportConfirmationTitle">Testtransportbevestiging versturen</h2>
+    <p id="transportConfirmationSummary"></p>
+    <p class="help">Uitsluitend testmodus. De e-mail wordt alleen naar info@devechtsekoeriers.nl verstuurd. Er wordt geen echte rit gereserveerd, geen klant gemaild en geen chauffeur toegewezen.</p>
+    <div class="actions">
+        <button id="cancelTransportConfirmation" type="button" class="button secondary">Annuleren</button>
+        <button id="confirmTransportConfirmation" type="button" class="button primary">Testbevestiging versturen</button>
+    </div>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/DVK/public/js/supabase-config.js?v=2"></script>
 
@@ -475,6 +486,17 @@ const automaticPaymentQuotes = new Set(["DVK-2026-034", "DVK-2026-035"]);
 const planningTestQuotes = new Set(["DVK-2026-034", "DVK-2026-035"]);
 let transportOrderState = { phase: "idle", row: null };
 let transportOrderReadSequence = 0;
+const confirmationTestQuotes = new Set(["DVK-2026-035"]);
+let transportConfirmationState = { phase: "idle", row: null };
+let transportConfirmationBusy = false;
+let transportConfirmationLocked = false;
+const transportConfirmationLabels = {
+    PENDING: "In afwachting – controle vereist",
+    SENDING: "Verzending in behandeling – niet opnieuw verzenden",
+    SENT: "Geaccepteerd door Resend (test)",
+    FAILED: "Verzending mislukt – controle vereist",
+    UNCERTAIN: "Verzending onzeker – handmatige controle vereist"
+};
 const planningLabels = {
     READY_TO_PLAN: "Gereed voor testplanning",
     PLANNED: "Testtransport ingepland",
@@ -656,6 +678,59 @@ function renderPayment(q) {
 function isPlanningTestQuote(q) {
     return Boolean(q && planningTestQuotes.has(q.quote_number));
 }
+function isConfirmationTestQuote(q) {
+    return Boolean(q && confirmationTestQuotes.has(q.quote_number));
+}
+function canSendTransportConfirmation(q) {
+    const order = transportOrderState.row;
+    const payment = paymentState.row;
+    return isConfirmationTestQuote(q) && prepaidApproved(q) &&
+        ["NL", "EN"].includes(q.language) &&
+        !paymentBusy && !reviewBusy && !transportConfirmationBusy &&
+        !transportConfirmationLocked &&
+        transportOrderState.phase === "ready" &&
+        order?.mode === "TEST" && order.status === "PLANNED" &&
+        order.quote_id === q.id && order.order_number === "DVK-TR-2026-035" &&
+        order.payment_method === "PREPAID" && order.shipment_id === null &&
+        Boolean(order.scheduled_at) && !order.confirmed_at &&
+        paymentState.phase === "ready" && payment?.mode === "TEST" &&
+        payment.status === "PAID" && payment.id === order.payment_id &&
+        payment.quote_id === q.id && payment.currency === "EUR" &&
+        Boolean(payment.paid_at) && validPaymentAmount(q) &&
+        Number(payment.amount) === Number(q.total_incl_vat) &&
+        transportConfirmationState.phase === "ready" &&
+        !transportConfirmationState.row;
+}
+function transportConfirmationNotice(message) {
+    el("transportConfirmationNotice").textContent = message;
+    el("transportConfirmationNotice").hidden = !message;
+}
+function renderTransportConfirmationFields(q, order) {
+    if (!isConfirmationTestQuote(q)) return;
+
+    const mail = transportConfirmationState.row;
+    let label;
+    if (transportConfirmationState.phase === "error") {
+        label = "Verzendregistratie niet beschikbaar – controle vereist";
+    } else if (transportConfirmationState.phase !== "ready") {
+        label = "Verzendregistratie wordt opgehaald…";
+    } else if (mail) {
+        label = transportConfirmationLabels[mail.status] || "Onbekende verzendstatus – controle vereist";
+    } else if (order.status === "CONFIRMED" || order.confirmed_at) {
+        label = "Bevestiging geregistreerd, e-mailregistratie ontbreekt – controle vereist";
+    } else if (transportConfirmationLocked) {
+        label = "Verzendpoging gestart – controleer de registratie";
+    } else {
+        label = "Nog geen testbevestiging verstuurd";
+    }
+
+    addField("transportOrderInfo", "Verzendstatus testbevestiging", label);
+    if (mail) {
+        addField("transportOrderInfo", "Ontvanger testbevestiging", mail.recipient_email);
+        if (mail.sent_at) addField("transportOrderInfo", "Geaccepteerd door Resend op", formatDateTime(mail.sent_at));
+        if (mail.resend_email_id) addField("transportOrderInfo", "Resend-referentie", mail.resend_email_id);
+    }
+}
 function renderTransportOrder(q) {
     const info = el("transportOrderInfo");
     const help = el("transportPlanningHelp");
@@ -663,7 +738,10 @@ function renderTransportOrder(q) {
     info.replaceChildren();
     el("transportTestBadge").hidden = !isPlanningTestQuote(q);
     button.hidden = !isPlanningTestQuote(q);
-    button.disabled = transportOrderState.phase === "loading" || paymentState.phase === "loading" || paymentBusy;
+    button.disabled = transportOrderState.phase === "loading" || paymentState.phase === "loading" || paymentBusy || transportConfirmationBusy;
+    const sendButton = el("sendTransportConfirmationButton");
+    sendButton.hidden = !canSendTransportConfirmation(q);
+    sendButton.disabled = !canSendTransportConfirmation(q);
 
     function statusField(label, css = "") {
         const field = document.createElement("div");
@@ -683,6 +761,9 @@ function renderTransportOrder(q) {
         return;
     }
     help.textContent = "Uitsluitend administratieve testplanning. Geen echte reservering, geen definitieve klantbevestiging en geen opdracht in het chauffeursportaal. Capaciteit wordt nog niet automatisch gecontroleerd.";
+    if (isConfirmationTestQuote(q)) {
+        help.textContent += " De testbevestiging wordt uitsluitend naar info@devechtsekoeriers.nl verstuurd. Acceptatie door Resend betekent nog niet dat de e-mail in de inbox is bezorgd.";
+    }
 
     if (transportOrderState.phase === "error") {
         statusField("Planning kon niet worden opgehaald", "status-wijzigingsverzoek");
@@ -706,6 +787,7 @@ function renderTransportOrder(q) {
         addField("transportOrderInfo", "Betaalvoorwaarden", row.payment_method === "PREPAID" ? "Voorafbetaling" : row.payment_method === "INVOICE" ? "Op factuur – 14 dagen" : "Onbekend");
         addField("transportOrderInfo", "Bevestiging geregistreerd op", row.confirmed_at ? formatDateTime(row.confirmed_at) : "Nog niet geregistreerd");
         addField("transportOrderInfo", "Chauffeur", row.driver_id ? "Toewijzing geregistreerd (test)" : "Niet toegewezen");
+        renderTransportConfirmationFields(q, row);
         return;
     }
 
@@ -732,11 +814,12 @@ function renderTransportOrder(q) {
 async function loadTransportOrder(q) {
     const sequence = ++transportOrderReadSequence;
     transportOrderState = { phase: "loading", row: null };
+    transportConfirmationState = { phase: "loading", row: null };
     renderTransportOrder(q);
     if (!isPlanningTestQuote(q)) return;
     try {
         const { data, error } = await client.from("transport_orders")
-            .select("id,quote_id,order_number,mode,status,scheduled_at,scheduled_end_at,created_at,confirmed_at,driver_id,payment_method")
+            .select("id,quote_id,order_number,mode,status,scheduled_at,scheduled_end_at,created_at,confirmed_at,driver_id,payment_method,payment_id,shipment_id")
             .eq("quote_id", q.id)
             .eq("mode", "TEST")
             .maybeSingle();
@@ -745,17 +828,94 @@ async function loadTransportOrder(q) {
             throw new Error("Planning niet toegankelijk of ongeldig");
         }
         transportOrderState = { phase: "ready", row: data || null };
+        if (isConfirmationTestQuote(q) && data) {
+            try {
+                const { data: mail, error: mailError } = await client.from("transport_confirmation_outbox")
+                    .select("id,transport_order_id,recipient_email,language,mode,status,resend_email_id,sent_at")
+                    .eq("transport_order_id", data.id)
+                    .eq("mode", "TEST")
+                    .maybeSingle();
+                if (sequence !== transportOrderReadSequence || currentQuote?.id !== q.id) return;
+                if (mailError || (mail && (mail.mode !== "TEST" ||
+                    mail.transport_order_id !== data.id ||
+                    mail.recipient_email !== "info@devechtsekoeriers.nl"))) {
+                    throw new Error("Verzendregistratie niet toegankelijk of ongeldig");
+                }
+                transportConfirmationState = { phase: "ready", row: mail || null };
+            } catch {
+                if (sequence !== transportOrderReadSequence || currentQuote?.id !== q.id) return;
+                transportConfirmationState = { phase: "error", row: null };
+            }
+        } else {
+            transportConfirmationState = { phase: "ready", row: null };
+        }
     } catch {
         if (sequence !== transportOrderReadSequence || currentQuote?.id !== q.id) return;
         transportOrderState = { phase: "error", row: null };
+        transportConfirmationState = { phase: "error", row: null };
     }
     renderTransportOrder(q);
 }
 
 el("refreshTransportButton").addEventListener("click", async () => {
     const q = currentQuote;
-    if (!isPlanningTestQuote(q) || transportOrderState.phase === "loading" || paymentState.phase === "loading" || paymentBusy) return;
+    if (!isPlanningTestQuote(q) || transportOrderState.phase === "loading" || paymentState.phase === "loading" || paymentBusy || transportConfirmationBusy) return;
     await Promise.all([loadPayments(q), loadTransportOrder(q)]);
+});
+
+async function sendTestTransportConfirmation() {
+    const q = currentQuote;
+    if (!canSendTransportConfirmation(q)) return;
+
+    transportConfirmationBusy = true;
+    transportConfirmationLocked = true;
+    renderTransportOrder(q);
+    transportConfirmationNotice("Testtransportbevestiging wordt verwerkt…");
+    let accepted = false;
+    try {
+        const { data, error } = await client.functions.invoke(
+            "dvk-send-transport-confirmation",
+            { body: { quote_number: q.quote_number } }
+        );
+        accepted = !error && data?.success === true &&
+            data.mode === "TEST" && data.status === "SENT";
+    } catch {
+        accepted = false;
+    } finally {
+        if (currentQuote?.id === q.id) await loadTransportOrder(q);
+        transportConfirmationBusy = false;
+        if (currentQuote?.id === q.id) {
+            renderTransportOrder(q);
+            const saved = transportConfirmationState.row;
+            const registered = transportOrderState.phase === "ready" &&
+                transportOrderState.row?.status === "CONFIRMED" &&
+                Boolean(transportOrderState.row.confirmed_at) &&
+                transportConfirmationState.phase === "ready" &&
+                saved?.status === "SENT" && Boolean(saved.resend_email_id) &&
+                Boolean(saved.sent_at);
+            if (registered) {
+                transportConfirmationNotice("Testbevestiging geaccepteerd door Resend en geregistreerd. Controleer je zakelijke mailbox. Er is geen echte rit gereserveerd.");
+            } else if (accepted) {
+                transportConfirmationNotice("Resend-acceptatie gemeld, maar de opgeslagen status is niet volledig bevestigd. Controleer Supabase en Resend; stuur niet opnieuw.");
+            } else {
+                transportConfirmationNotice("Verzending niet bevestigd. Controleer de opgeslagen status, Resend en de Edge Function-logs. Verstuur niet opnieuw voordat de uitkomst duidelijk is.");
+            }
+        }
+    }
+}
+
+el("sendTransportConfirmationButton").addEventListener("click", () => {
+    if (!canSendTransportConfirmation(currentQuote)) return;
+    el("transportConfirmationSummary").textContent =
+        "Transportopdracht: " + transportOrderState.row.order_number +
+        "\nGeplande datum en tijd: " + formatDateTime(transportOrderState.row.scheduled_at) +
+        "\nOntvanger: info@devechtsekoeriers.nl";
+    el("transportConfirmationDialog").showModal();
+});
+el("cancelTransportConfirmation").addEventListener("click", () => el("transportConfirmationDialog").close());
+el("confirmTransportConfirmation").addEventListener("click", () => {
+    el("transportConfirmationDialog").close();
+    sendTestTransportConfirmation();
 });
 
 async function loadPayments(q) {
@@ -1643,6 +1803,8 @@ if (client) {
             paymentReadSequence++;
             transportOrderReadSequence++;
             transportOrderState = { phase: "idle", row: null };
+            transportConfirmationState = { phase: "idle", row: null };
+            if (el("transportConfirmationDialog").open) el("transportConfirmationDialog").close();
             if (el("resumePaymentDialog").open) el("resumePaymentDialog").close();
             if (el("paymentDialog").open) el("paymentDialog").close();
             if (el("reviewDialog").open) el("reviewDialog").close();
