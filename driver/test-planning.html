@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mijn testtransporten | DVK Chauffeur</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:light}
+body{margin:0;background:#f1f5f9;color:#172b42;font:14px Arial,Helvetica,sans-serif}
+header{background:#172b42;color:#fff;padding:19px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-size:27px;font-weight:700;letter-spacing:2px}.subtitle{font-size:12px;margin-top:4px}
+main{max-width:1000px;margin:26px auto;padding:0 18px}
+h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:0;border-radius:6px;padding:12px 16px;font:700 13px Arial,sans-serif;cursor:pointer;background:#e8eef4;color:#172b42}
+.button.primary{background:#172b42;color:#fff}header .button{background:#fff;color:#172b42}
+.button:disabled{opacity:.55;cursor:not-allowed}
+:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+.description,.help{color:#64748b;line-height:1.55}.description{margin:10px 0 20px}
+.status{display:inline-block;font-size:12px;font-weight:700;padding:7px 10px;border-radius:5px;background:#e2e8f0;color:#334155}
+.amber{background:#fef3c7;color:#92400e}.green{background:#dcfce7;color:#166534}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:9px;padding:20px;margin-bottom:16px}
+.card-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.order-label{color:#64748b;margin:5px 0 0;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.label{font-size:12px;font-weight:700;color:#64748b;margin-bottom:5px}
+.value{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.full{grid-column:1/-1}
+.route{margin:18px 0;padding-top:16px;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0}
+.route h3{margin:0 0 12px;font-size:15px}
+.stop{display:flex;align-items:flex-start;gap:11px;padding:0 0 14px}
+.stop-marker{display:flex;align-items:center;justify-content:center;flex:none;width:29px;height:29px;border-radius:50%;background:#e8eef4;color:#172b42;font-weight:700}
+.stop .label{margin-top:0}
+.notice{line-height:1.5;border-radius:6px;background:#e8eef4;color:#172b42;padding:14px 16px;margin:14px 0}
+.notice.error{background:#fee2e2;color:#991b1b}
+@media(max-width:540px){main{margin:20px auto;padding:0 12px}header{padding:16px}.heading{align-items:flex-start}.card{padding:16px}.grid{grid-template-columns:1fr;gap:14px}.full{grid-column:auto}.button{min-height:44px}}
+</style>
+</head>
+<body>
+<header>
+<div><div class="brand">DVK</div><div class="subtitle">CHAUFFEURSPORTAAL</div></div>
+<div class="actions"><a class="button" href="/DVK/driver/dashboard.html">Terug naar zendingen</a></div>
+</header>
+<main>
+<div class="heading">
+<div class="actions"><h1>Mijn transportopdrachten</h1><span class="status amber">TESTMODUS</span></div>
+<button id="refresh" class="button primary" type="button" disabled>Vernieuwen</button>
+</div>
+<p class="description">Alleen jouw toegewezen testtransporten. Dit overzicht reserveert geen echte rit en wordt niet meegenomen in de bestaande routeplanner.</p>
+<div id="notice" class="notice" role="status">Toegang wordt gecontroleerd…</div>
+<section id="orders" aria-label="Toegewezen testtransportopdrachten" hidden></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/DVK/public/js/supabase-config.js?v=2"></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const client=window.supabaseClient;
+const zone="Europe/Amsterdam";
+let userId=null,busy=false,sequence=0;
+function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+function value(v){return v===null||v===undefined||v===""?"—":String(v)}
+function formatDate(v){
+const d=v?new Date(v):null;
+return d&&Number.isFinite(d.getTime())?new Intl.DateTimeFormat("nl-NL",{timeZone:zone,day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d):"Niet gepland";
+}
+function extras(v){
+return (v===null||v===undefined||v===""?[]:Array.isArray(v)?v:[v]).map(a=>{
+if(typeof a==="string")return a.trim();
+if(a&&typeof a==="object"){const address=a.address??a.full_address??a.formatted_address;return typeof address==="string"?address.trim():JSON.stringify(a)}
+return a===null||a===undefined?"":String(a);
+}).filter(Boolean);
+}
+function notice(text,error=false){
+const n=el("notice");n.textContent=text;n.className="notice"+(error?" error":"");n.hidden=!text;
+}
+function field(parent,label,text,full=false){
+const n=node("div",undefined,full?"full":undefined);
+n.append(node("div",label,"label"),node("div",value(text),"value"));
+parent.appendChild(n);
+}
+function stop(parent,i,label,address){
+const n=node("div",undefined,"stop");
+const details=node("div");
+details.append(node("div",label,"label"),node("div",value(address),"value"));
+n.append(node("div",String(i),"stop-marker"),details);parent.appendChild(n);
+}
+function render(o){
+const card=node("article",undefined,"card");
+const header=node("div",undefined,"card-header");
+const title=node("div");title.append(node("h2",o.order_number),node("p","Offerte "+value(o.quote_number),"order-label"));
+header.append(title,node("span","Testbevestiging geregistreerd","status green"));
+const grid=node("div",undefined,"grid");
+field(grid,"Klant",o.customer_name);
+field(grid,"Geplande datum en tijd",formatDate(o.scheduled_at));
+if(o.scheduled_end_at)field(grid,"Geplande eindtijd",formatDate(o.scheduled_end_at));
+field(grid,"Type zending",o.shipment_type);
+field(grid,"Aantal colli",o.colli_count);
+if(o.weight_kg!==null&&o.weight_kg!==undefined)field(grid,"Gewicht",value(o.weight_kg)+" kg");
+field(grid,"Afmetingen",o.dimensions);
+const route=node("div",undefined,"route");route.appendChild(node("h3","Transportadressen"));
+let i=1;stop(route,i++,"Ophalen",o.pickup_address);
+for(const a of extras(o.extra_addresses))stop(route,i++,"Extra adres",a);
+stop(route,i,"Bezorgen",o.delivery_address);
+const details=node("div");
+field(details,"Bijzonderheden",o.special_instructions);
+const help=node("p","Administratieve testopdracht. Track & Trace en uitvoeringsstatussen zijn in deze fase nog niet actief.","help");
+card.append(header,grid,route,details,help);return card;
+}
+function clear(){
+el("orders").replaceChildren();el("orders").hidden=true;
+}
+function endAccess(){
+userId=null;sequence++;busy=false;clear();el("refresh").disabled=true;
+notice("Log in bij het chauffeursportaal om je testtransporten te bekijken.");
+window.location.replace("/DVK/driver/login.html");
+}
+async function loadOrders(){
+if(!userId||busy)return;
+const request=++sequence,owner=userId;
+busy=true;clear();el("refresh").disabled=true;notice("Jouw testtransporten worden opgehaald…");
+try{
+const {data,error}=await client.rpc("dvk_my_test_transport_orders");
+if(request!==sequence||owner!==userId)return;
+if(error||!Array.isArray(data))throw new Error("Niet beschikbaar");
+if(data.some(row=>row.order_number!=="DVK-TR-2026-036"||row.quote_number!=="DVK-2026-036"||row.transport_status!=="CONFIRMED"))throw new Error("Onverwachte opdracht");
+if(data.length===0){notice("Er zijn nog geen bevestigde testtransporten aan jou toegewezen.");return}
+for(const row of data)el("orders").appendChild(render(row));
+el("orders").hidden=false;notice("");
+}catch(err){
+if(request===sequence&&owner===userId){clear();notice("Je testtransporten konden niet worden opgehaald. Controleer of je als actieve testchauffeur bent geregistreerd of probeer opnieuw.",true)}
+}finally{
+if(request===sequence&&owner===userId){busy=false;el("refresh").disabled=false}
+}
+}
+el("refresh").addEventListener("click",loadOrders);
+async function start(){
+try{
+if(!client)throw new Error("Supabase-configuratie ontbreekt");
+const {data,error}=await client.auth.getUser();
+if(error||!data?.user?.id){endAccess();return}
+userId=data.user.id;
+client.auth.onAuthStateChange((event,session)=>{
+if(event==="SIGNED_OUT"||(!session&&event!=="INITIAL_SESSION")||(session&&session.user?.id!==userId))endAccess();
+});
+await loadOrders();
+}catch{clear();notice("Het chauffeursportaal kon niet worden geladen. Vernieuw de pagina.",true)}
+}
+start();
+</script>
+</body>
+</html>
