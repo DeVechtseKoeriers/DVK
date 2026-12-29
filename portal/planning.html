@@ -40,6 +40,14 @@ tr:last-child td{border-bottom:0}
 .notice{line-height:1.5;padding:12px 14px;background:#edf2f7;border-radius:6px;margin:12px 0}
 .notice.error{background:#fee2e2;color:#991b1b}
 .count{margin-top:5px}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.assign-button{margin-top:7px;white-space:nowrap;padding:8px 10px}
+dialog{border:1px solid #e2e8f0;border-radius:9px;padding:24px;width:min(470px,calc(100% - 32px));color:#172b42}
+dialog::backdrop{background:rgba(15,23,42,.5)}
+dialog h2{margin-bottom:12px}
+dialog .actions{justify-content:flex-end;margin-top:18px}
+#assignSummary{line-height:1.55;white-space:pre-line}
+#assignmentNotice.success{background:#dcfce7;color:#166534}
+
 @media(max-width:850px){header{padding:17px 20px}main{margin:20px auto;padding:0 12px}.panel{padding:16px}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics{gap:7px}.metric{padding:13px}.metric strong{font-size:22px}}
 @media(max-width:480px){.filters{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}.metric{display:flex;align-items:center;justify-content:space-between;gap:12px}.metric-label{margin:0}}
 </style>
@@ -51,7 +59,7 @@ tr:last-child td{border-bottom:0}
 </header>
 <main>
 <div class="heading"><h1>Transportplanning</h1><span class="status amber">TESTMODUS</span></div>
-<p class="description">Administratieve testopdrachten. Er worden geen echte ritten gereserveerd, toegewezen of naar het chauffeursportaal doorgestuurd.</p>
+<p class="description">Administratieve testopdrachten. Toewijzingen zijn uitsluitend administratief. Er wordt geen echte rit gereserveerd of naar het chauffeursportaal doorgestuurd.</p>
 <div id="sessionNotice" class="notice" role="status">Toegang wordt gecontroleerd…</div>
 <section id="page" hidden>
 <div class="metrics" aria-label="Overzicht van geladen testopdrachten">
@@ -72,11 +80,20 @@ tr:last-child td{border-bottom:0}
 <div class="panel">
 <div class="table-heading"><h2>Transportopdrachten</h2><p id="resultCount" aria-live="polite"></p></div>
 <div id="dataNotice" class="notice" role="status" hidden></div>
+<div id="assignmentNotice" class="notice" role="status" hidden></div>
 <div id="tableWrap" class="table-scroll" tabindex="0" role="region" aria-label="Overzicht transportopdrachten" hidden>
 <table><thead><tr><th>Opdracht / offerte</th><th>Planning</th><th>Klant</th><th>Route</th><th>Betaling</th><th>Transportstatus</th><th>Chauffeur</th></tr></thead><tbody id="rows"></tbody></table>
 </div>
-<p class="help">Dit overzicht is alleen-lezen. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens.</p>
+<p class="help">Alleen bij de aangewezen bevestigde testopdracht kan een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens.</p>
 </div>
+<dialog id="assignDialog" aria-labelledby="assignTitle">
+<h2 id="assignTitle">Testchauffeur toewijzen</h2>
+<p id="assignSummary"></p>
+<label for="driverSelect">Chauffeur</label>
+<select id="driverSelect"></select>
+<p class="help">Uitsluitend administratieve test. Er wordt geen zending aangemaakt en geen echte rit toegewezen. Controleer zelf de beschikbaarheid.</p>
+<div class="actions"><button id="cancelAssign" type="button" class="button">Annuleren</button><button id="confirmAssign" type="button" class="button primary">Toewijzen (test)</button></div>
+</dialog>
 </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -89,6 +106,8 @@ const zone="Europe/Amsterdam";
 const orderLabels={READY_TO_PLAN:"Gereed voor planning",PLANNED:"Testtransport ingepland",CONFIRMED:"Testbevestiging geregistreerd",IN_PROGRESS:"Testtransport onderweg",DELIVERED:"Testtransport afgeleverd",CANCELLED:"Testtransport geannuleerd"};
 const payLabels={CREATING:"Wordt aangemaakt",OPEN:"Betaalverzoek open",PENDING:"In behandeling",AUTHORIZED:"Geautoriseerd",PAID:"Testbetaling geslaagd",FAILED:"Mislukt",CANCELED:"Geannuleerd",EXPIRED:"Verlopen",UNCERTAIN:"Controle vereist"};
 let orders=[],allowed=false,loaded=false,busy=false,truncated=false,sequence=0;
+let drivers=[],driversReady=false,assignmentBusy=false,assignmentLocked=false,pendingOrderId=null;
+const assignmentTestOrder="DVK-TR-2026-036";
 function val(v){return v===null||v===undefined||v===""?"—":String(v)}
 function related(v){return Array.isArray(v)?(v.length===1?v[0]:null):v||null}
 function validDate(v){if(!v)return null;const d=new Date(v);return Number.isFinite(d.getTime())?d:null}
@@ -111,6 +130,52 @@ if(!p||p.mode!=="TEST"||p.id!==o.payment_id||p.quote_id!==o.quote_id)return ["Be
 return [payLabels[p.status]||"Onbekende status – controle vereist",p.status==="PAID"?"green":["FAILED","CANCELED","EXPIRED"].includes(p.status)?"red":p.status==="OPEN"?"blue":"amber"];
 }
 function addLine(cell,text,cls){cell.appendChild(node("div",text,cls))}
+function assignmentNotice(text,kind=""){
+const n=el("assignmentNotice");n.textContent=text;n.className="notice"+(kind?" "+kind:"");n.hidden=!text;
+}
+function testDrivers(){return drivers.filter(d=>d.active===true&&d.test_only===true&&typeof d.user_id==="string"&&typeof d.display_name==="string"&&d.display_name.trim())}
+function canAssign(o){
+if(!allowed||!loaded||busy||assignmentBusy||assignmentLocked||!driversReady||testDrivers().length===0)return false;
+const q=related(o?.quote),p=related(o?.payment);
+return Boolean(o&&o.order_number===assignmentTestOrder&&o.mode==="TEST"&&o.status==="CONFIRMED"&&o.confirmed_at&&o.scheduled_at&&!o.driver_id&&o.shipment_id===null&&o.payment_method==="PREPAID"&&
+q&&q.id===o.quote_id&&q.quote_number==="DVK-2026-036"&&q.status==="GEACCEPTEERD"&&q.approval_status==="APPROVED"&&q.payment_method==="PREPAID"&&Number(q.total_incl_vat)>0&&
+p&&p.id===o.payment_id&&p.quote_id===o.quote_id&&p.mode==="TEST"&&p.status==="PAID"&&p.currency==="EUR"&&p.paid_at&&Number(p.amount)===Number(q.total_incl_vat));
+}
+function openAssign(orderId){
+const o=orders.find(row=>row.id===orderId);
+if(!canAssign(o))return;
+pendingOrderId=o.id;
+el("assignSummary").textContent=o.order_number+"\n"+formatDate(o.scheduled_at)+"\n"+val(related(o.quote)?.customer_name);
+const select=el("driverSelect");select.replaceChildren();
+const choices=testDrivers();
+const placeholder=node("option","Selecteer chauffeur");placeholder.value="";placeholder.disabled=true;select.appendChild(placeholder);
+for(const d of choices){const option=node("option",d.display_name);option.value=d.user_id;select.appendChild(option)}
+select.value=choices.length===1?choices[0].user_id:"";
+el("confirmAssign").disabled=!choices.some(d=>d.user_id===select.value);
+el("assignDialog").showModal();
+}
+async function confirmAssignment(){
+const o=orders.find(row=>row.id===pendingOrderId),d=testDrivers().find(x=>x.user_id===el("driverSelect").value);
+if(!canAssign(o)||!d)return;
+assignmentBusy=true;assignmentLocked=true;pendingOrderId=null;
+el("assignDialog").close();el("refresh").disabled=true;render();
+assignmentNotice("Testtoewijzing wordt verwerkt…");
+let acknowledged=false;
+try{
+const {data,error}=await client.rpc("dvk_assign_test_driver",{p_order_number:o.order_number,p_driver_id:d.user_id});
+acknowledged=!error&&data?.success===true&&data.mode==="TEST"&&data.order_number===o.order_number&&data.driver_id===d.user_id;
+}catch{}
+if(!allowed)return;
+await loadOrders();
+if(!allowed)return;
+assignmentBusy=false;el("refresh").disabled=busy;render();
+const saved=orders.find(row=>row.id===o.id);
+if(loaded&&saved?.mode==="TEST"&&saved.driver_id===d.user_id){
+assignmentNotice("Testchauffeur toegewezen: "+d.display_name+". Geen echte rit of zending aangemaakt.","success");
+}else{
+assignmentNotice(acknowledged?"Toewijzing gemeld, maar niet bevestigd bij het opnieuw ophalen. Controleer de opgeslagen opdracht voordat je opnieuw probeert.":"Toewijzing niet bevestigd. Controleer de opgeslagen opdracht en Supabase voordat je opnieuw probeert. De knop blijft uitgeschakeld tot de pagina opnieuw is geladen.","error");
+}
+}
 function render(){
 if(!allowed)return;
 const body=el("rows");body.replaceChildren();
@@ -143,39 +208,58 @@ addLine(route,"Bezorgen: "+val(q?.delivery_address),"route-line");
 const payment=node("td");const [label,color]=paymentInfo(o);payment.appendChild(badge(label,color));
 if(q?.total_incl_vat!==null&&q?.total_incl_vat!==undefined&&q.total_incl_vat!==""&&Number.isFinite(Number(q.total_incl_vat)))addLine(payment,new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"}).format(Number(q.total_incl_vat)),"muted count");
 const transport=node("td");transport.appendChild(badge(orderLabels[o.status]||"Onbekende status",["CONFIRMED","DELIVERED"].includes(o.status)?"green":o.status==="CANCELLED"?"red":o.status==="PLANNED"?"blue":"amber"));
-const driver=node("td",o.driver_id?"Toegewezen (test)":"Niet toegewezen");
+const driver=node("td");
+const assigned=drivers.find(d=>d.user_id===o.driver_id);
+if(o.driver_id){driver.appendChild(badge(assigned?.display_name?assigned.display_name+" (test)":"Toegewezen (test)","green"));}
+else{
+addLine(driver,"Niet toegewezen");
+if(canAssign(o)){
+const b=node("button","Chauffeur toewijzen","button primary assign-button");b.type="button";b.addEventListener("click",()=>openAssign(o.id));driver.appendChild(b);
+}else if(o.order_number===assignmentTestOrder&&!driversReady){addLine(driver,"Chauffeursregister niet beschikbaar","muted")}
+}
 tr.append(ref,plan,customer,route,payment,transport,driver);body.appendChild(tr);
 }
 }
 function endAccess(){
-allowed=false;loaded=false;busy=false;orders=[];sequence++;
+allowed=false;loaded=false;busy=false;orders=[];drivers=[];driversReady=false;assignmentBusy=false;assignmentLocked=true;pendingOrderId=null;sequence++;
+if(el("assignDialog").open)el("assignDialog").close();
 el("rows").replaceChildren();el("page").hidden=true;el("sessionNotice").hidden=false;
 el("sessionNotice").textContent="Geen toegang. Log opnieuw in als beheerder.";
 window.location.replace("/DVK/portal/login.html");
 }
 async function loadOrders(){
 if(!allowed||busy)return;
-busy=true;const request=++sequence;orders=[];loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
+busy=true;const request=++sequence;orders=[];drivers=[];driversReady=false;loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
 try{
 const collected=[];const pageSize=200,limit=2000;
 for(let from=0;from<=limit;from+=pageSize){
 const {data,error}=await client.from("transport_orders")
-.select("id,order_number,quote_id,payment_id,payment_method,mode,status,scheduled_at,scheduled_end_at,driver_id,quote:quotes!transport_orders_quote_id_fkey(id,quote_number,customer_name,pickup_address,extra_addresses,delivery_address,total_incl_vat),payment:payments!transport_orders_payment_id_fkey(id,quote_id,mode,status)")
+.select("id,order_number,quote_id,payment_id,payment_method,mode,status,scheduled_at,scheduled_end_at,driver_id,shipment_id,confirmed_at,quote:quotes!transport_orders_quote_id_fkey(id,quote_number,customer_name,pickup_address,extra_addresses,delivery_address,total_incl_vat,status,approval_status,payment_method),payment:payments!transport_orders_payment_id_fkey(id,quote_id,mode,status,currency,amount,paid_at)")
 .eq("mode","TEST").order("scheduled_at",{ascending:true,nullsFirst:false}).order("id",{ascending:true}).range(from,Math.min(from+pageSize-1,limit));
 if(!allowed||request!==sequence)return;
 if(error||!Array.isArray(data)||data.some(r=>r.mode!=="TEST"))throw new Error("Planning niet toegankelijk of ongeldig");
 collected.push(...data);if(data.length<pageSize||collected.length>limit)break;
 }
 if(!allowed||request!==sequence)return;
-truncated=collected.length>limit;orders=collected.slice(0,limit);loaded=true;render();
+try{
+const {data,error}=await client.from("dvk_drivers").select("user_id,display_name,active,test_only").order("display_name",{ascending:true}).limit(1000);
+if(!allowed||request!==sequence)return;
+if(error||!Array.isArray(data))throw new Error("Chauffeursregister niet beschikbaar");
+drivers=data;driversReady=true;
+}catch{if(!allowed||request!==sequence)return;drivers=[];driversReady=false}
+truncated=collected.length>limit;orders=collected.slice(0,limit);loaded=true;
 }catch{
 if(allowed&&request===sequence){orders=[];loaded=false;render();notice("De planning kon niet worden opgehaald. Controleer je verbinding en toegangsrechten en klik op Vernieuwen.",true);}
-}finally{if(allowed&&request===sequence){busy=false;el("refresh").disabled=false}}
+}finally{if(allowed&&request===sequence){busy=false;el("refresh").disabled=assignmentBusy;if(loaded)render()}}
 }
 el("search").addEventListener("input",render);
 el("statusFilter").addEventListener("change",render);
 el("dateFilter").addEventListener("change",render);
-el("refresh").addEventListener("click",loadOrders);
+el("refresh").addEventListener("click",()=>{if(!assignmentBusy)loadOrders()});
+el("driverSelect").addEventListener("change",()=>{el("confirmAssign").disabled=!testDrivers().some(d=>d.user_id===el("driverSelect").value)});
+el("cancelAssign").addEventListener("click",()=>{pendingOrderId=null;el("assignDialog").close()});
+el("assignDialog").addEventListener("close",()=>{pendingOrderId=null});
+el("confirmAssign").addEventListener("click",confirmAssignment);
 el("reset").addEventListener("click",()=>{el("search").value="";el("statusFilter").value="";el("dateFilter").value="";render()});
 async function start(){
 try{
