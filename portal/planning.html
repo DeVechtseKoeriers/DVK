@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transportplanning | DVK Transport Management</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f1f5f9;color:#172b42;font-family:Arial,sans-serif;font-size:14px}
+header{background:#172b42;color:#fff;padding:22px 30px;display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
+.brand{font-size:30px;font-weight:bold;letter-spacing:2px}.subtitle{font-size:12px;margin-top:5px}
+main{max-width:1450px;margin:30px auto;padding:0 20px}
+h1{font-size:26px;margin:0 0 8px}h2{font-size:17px;margin:0 0 14px}
+.description,.help{color:#64748b;line-height:1.55}.description{margin:0 0 24px}
+.panel{background:white;border:1px solid #e2e8f0;border-radius:9px;padding:24px;margin-bottom:20px}
+.heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.heading h1{margin:0}
+.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:0;border-radius:5px;padding:12px 18px;font:700 13px Arial,sans-serif;cursor:pointer;background:#e8eef4;color:#172b42}
+.button.primary{background:#172b42;color:white}header .button{background:#fff;color:#172b42}
+.button:disabled{opacity:.55;cursor:not-allowed}
+.filters{display:grid;grid-template-columns:minmax(210px,2fr) minmax(160px,1fr) minmax(145px,1fr) auto;align-items:end;gap:14px}
+label{display:block;color:#334155;font-size:13px;font-weight:bold;margin-bottom:7px}
+input,select{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:5px;font:inherit;color:#172b42;background:white;min-height:42px}
+:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.metric{padding:18px 20px;border:1px solid #e2e8f0;background:white;border-radius:9px}
+.metric-label{display:block;color:#64748b;font-size:12px;font-weight:bold;margin-bottom:8px}.metric strong{font-size:26px}
+.table-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.table-heading h2{margin:0}.table-heading p{margin:0;color:#64748b;font-size:13px}
+.table-scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:1070px;text-align:left}
+th{font-size:12px;color:#475569;background:#f1f5f9;padding:12px 10px;vertical-align:bottom;white-space:nowrap}
+td{padding:14px 10px;border-bottom:1px solid #e2e8f0;vertical-align:top;line-height:1.5;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+.route{min-width:230px;max-width:340px}.route-line{margin:4px 0}.muted{color:#64748b;font-size:12px}
+.order-link{font-weight:bold;color:#172b42;text-decoration:underline;text-underline-offset:3px}
+.status{display:inline-block;padding:6px 9px;border-radius:5px;background:#e2e8f0;color:#334155;font-size:12px;font-weight:bold;line-height:1.35}
+.green{background:#dcfce7;color:#166534}.blue{background:#dbeafe;color:#1d4ed8}.amber{background:#fef3c7;color:#92400e}.red{background:#fee2e2;color:#991b1b}
+.notice{line-height:1.5;padding:12px 14px;background:#edf2f7;border-radius:6px;margin:12px 0}
+.notice.error{background:#fee2e2;color:#991b1b}
+.count{margin-top:5px}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+@media(max-width:850px){header{padding:17px 20px}main{margin:20px auto;padding:0 12px}.panel{padding:16px}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics{gap:7px}.metric{padding:13px}.metric strong{font-size:22px}}
+@media(max-width:480px){.filters{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}.metric{display:flex;align-items:center;justify-content:space-between;gap:12px}.metric-label{margin:0}}
+</style>
+</head>
+<body>
+<header>
+<div><div class="brand">DVK</div><div class="subtitle">TRANSPORT MANAGEMENT</div></div>
+<a class="button" href="/DVK/portal/index.html">Terug naar portaal</a>
+</header>
+<main>
+<div class="heading"><h1>Transportplanning</h1><span class="status amber">TESTMODUS</span></div>
+<p class="description">Administratieve testopdrachten. Er worden geen echte ritten gereserveerd, toegewezen of naar het chauffeursportaal doorgestuurd.</p>
+<div id="sessionNotice" class="notice" role="status">Toegang wordt gecontroleerd…</div>
+<section id="page" hidden>
+<div class="metrics" aria-label="Overzicht van geladen testopdrachten">
+<div class="metric"><span class="metric-label">Testopdrachten</span><strong id="totalCount">—</strong></div>
+<div class="metric"><span class="metric-label">Bevestiging geregistreerd</span><strong id="confirmedCount">—</strong></div>
+<div class="metric"><span class="metric-label">Actief, zonder chauffeur</span><strong id="unassignedCount">—</strong></div>
+</div>
+<div class="panel">
+<div class="filters">
+<div><label for="search">Zoeken</label><input id="search" type="search" placeholder="Klant, adres of opdrachtnummer" autocomplete="off"></div>
+<div><label for="statusFilter">Transportstatus</label><select id="statusFilter">
+<option value="">Alle statussen</option><option value="READY_TO_PLAN">Gereed voor planning</option><option value="PLANNED">Ingepland</option><option value="CONFIRMED">Bevestiging geregistreerd</option><option value="IN_PROGRESS">Onderweg</option><option value="DELIVERED">Afgeleverd</option><option value="CANCELLED">Geannuleerd</option>
+</select></div>
+<div><label for="dateFilter">Geplande datum</label><input id="dateFilter" type="date"></div>
+<div class="actions"><button id="refresh" type="button" class="button primary">Vernieuwen</button><button id="reset" type="button" class="button">Wis filters</button></div>
+</div>
+</div>
+<div class="panel">
+<div class="table-heading"><h2>Transportopdrachten</h2><p id="resultCount" aria-live="polite"></p></div>
+<div id="dataNotice" class="notice" role="status" hidden></div>
+<div id="tableWrap" class="table-scroll" tabindex="0" role="region" aria-label="Overzicht transportopdrachten" hidden>
+<table><thead><tr><th>Opdracht / offerte</th><th>Planning</th><th>Klant</th><th>Route</th><th>Betaling</th><th>Transportstatus</th><th>Chauffeur</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+<p class="help">Dit overzicht is alleen-lezen. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens.</p>
+</div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/DVK/public/js/supabase-config.js?v=2"></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const client=window.supabaseClient;
+const zone="Europe/Amsterdam";
+const orderLabels={READY_TO_PLAN:"Gereed voor planning",PLANNED:"Testtransport ingepland",CONFIRMED:"Testbevestiging geregistreerd",IN_PROGRESS:"Testtransport onderweg",DELIVERED:"Testtransport afgeleverd",CANCELLED:"Testtransport geannuleerd"};
+const payLabels={CREATING:"Wordt aangemaakt",OPEN:"Betaalverzoek open",PENDING:"In behandeling",AUTHORIZED:"Geautoriseerd",PAID:"Testbetaling geslaagd",FAILED:"Mislukt",CANCELED:"Geannuleerd",EXPIRED:"Verlopen",UNCERTAIN:"Controle vereist"};
+let orders=[],allowed=false,loaded=false,busy=false,truncated=false,sequence=0;
+function val(v){return v===null||v===undefined||v===""?"—":String(v)}
+function related(v){return Array.isArray(v)?(v.length===1?v[0]:null):v||null}
+function validDate(v){if(!v)return null;const d=new Date(v);return Number.isFinite(d.getTime())?d:null}
+function formatDate(v){const d=validDate(v);return d?new Intl.DateTimeFormat("nl-NL",{timeZone:zone,day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d):"Nog niet gepland"}
+function dateKey(v){const d=validDate(v);if(!d)return "";const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d);return ["year","month","day"].map(type=>p.find(x=>x.type===type)?.value||"").join("-")}
+function extraAddresses(q){
+const a=q?.extra_addresses;if(a===null||a===undefined||a==="")return [];
+return (Array.isArray(a)?a:[a]).map(item=>{
+if(typeof item==="string")return item.trim();
+if(item&&typeof item==="object"){const address=item.address??item.full_address??item.formatted_address;return typeof address==="string"?address.trim():JSON.stringify(item);}
+return item===null||item===undefined?"":String(item);
+}).filter(Boolean)}
+function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+function badge(text,color){return node("span",text,"status"+(color?" "+color:""))}
+function notice(text,error=false){const n=el("dataNotice");n.textContent=text;n.className="notice"+(error?" error":"");n.hidden=!text}
+function paymentInfo(o){const p=related(o.payment);
+if(o.payment_method==="INVOICE")return ["Op factuur – 14 dagen",""];
+if(o.payment_method!=="PREPAID")return ["Onbekende betaalvoorwaarde","amber"];
+if(!p||p.mode!=="TEST"||p.id!==o.payment_id||p.quote_id!==o.quote_id)return ["Betaling niet beschikbaar – controle vereist","amber"];
+return [payLabels[p.status]||"Onbekende status – controle vereist",p.status==="PAID"?"green":["FAILED","CANCELED","EXPIRED"].includes(p.status)?"red":p.status==="OPEN"?"blue":"amber"];
+}
+function addLine(cell,text,cls){cell.appendChild(node("div",text,cls))}
+function render(){
+if(!allowed)return;
+const body=el("rows");body.replaceChildren();
+const search=el("search").value.trim().toLocaleLowerCase("nl-NL");
+const status=el("statusFilter").value,date=el("dateFilter").value;
+el("totalCount").textContent=loaded?orders.length:"—";
+el("confirmedCount").textContent=loaded?orders.filter(o=>o.status==="CONFIRMED").length:"—";
+el("unassignedCount").textContent=loaded?orders.filter(o=>!o.driver_id&&["READY_TO_PLAN","PLANNED","CONFIRMED","IN_PROGRESS"].includes(o.status)).length:"—";
+if(!loaded){el("tableWrap").hidden=true;el("resultCount").textContent="";return}
+const filtered=orders.filter(o=>{
+const q=related(o.quote);
+const haystack=[o.order_number,q?.quote_number,q?.customer_name,q?.pickup_address,...extraAddresses(q),q?.delivery_address].map(val).join(" ").toLocaleLowerCase("nl-NL");
+return (!status||o.status===status)&&(!date||dateKey(o.scheduled_at)===date)&&(!search||haystack.includes(search));
+});
+el("resultCount").textContent=filtered.length+" van "+orders.length+" geladen"+(truncated?" (limiet bereikt)":"");
+el("tableWrap").hidden=filtered.length===0;
+notice(truncated?"Maximaal 2.000 testopdrachten geladen. De filters gelden alleen voor deze geladen opdrachten.":filtered.length?"":orders.length?"Geen opdrachten gevonden met deze filters.":"Er zijn nog geen testtransportopdrachten.");
+for(const o of filtered){
+const q=related(o.quote),tr=node("tr");
+const ref=node("td");
+if(q?.id===o.quote_id&&typeof q.quote_number==="string"&&/^DVK-\d{4}-\d+$/.test(q.quote_number)){
+const a=node("a",val(o.order_number),"order-link");a.href="/DVK/portal/quote-detail.html?quote="+encodeURIComponent(q.quote_number);ref.appendChild(a);addLine(ref,q.quote_number,"muted");
+}else{addLine(ref,val(o.order_number));addLine(ref,"Offerte niet beschikbaar","muted")}
+const plan=node("td");addLine(plan,formatDate(o.scheduled_at));if(o.scheduled_end_at)addLine(plan,"Einde: "+formatDate(o.scheduled_end_at),"muted");
+const customer=node("td",val(q?.customer_name));
+const route=node("td",undefined,"route");
+addLine(route,"Ophalen: "+val(q?.pickup_address),"route-line");
+extraAddresses(q).forEach((a,i)=>addLine(route,"Extra "+(i+1)+": "+a,"route-line"));
+addLine(route,"Bezorgen: "+val(q?.delivery_address),"route-line");
+const payment=node("td");const [label,color]=paymentInfo(o);payment.appendChild(badge(label,color));
+if(q?.total_incl_vat!==null&&q?.total_incl_vat!==undefined&&q.total_incl_vat!==""&&Number.isFinite(Number(q.total_incl_vat)))addLine(payment,new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"}).format(Number(q.total_incl_vat)),"muted count");
+const transport=node("td");transport.appendChild(badge(orderLabels[o.status]||"Onbekende status",["CONFIRMED","DELIVERED"].includes(o.status)?"green":o.status==="CANCELLED"?"red":o.status==="PLANNED"?"blue":"amber"));
+const driver=node("td",o.driver_id?"Toegewezen (test)":"Niet toegewezen");
+tr.append(ref,plan,customer,route,payment,transport,driver);body.appendChild(tr);
+}
+}
+function endAccess(){
+allowed=false;loaded=false;busy=false;orders=[];sequence++;
+el("rows").replaceChildren();el("page").hidden=true;el("sessionNotice").hidden=false;
+el("sessionNotice").textContent="Geen toegang. Log opnieuw in als beheerder.";
+window.location.replace("/DVK/portal/login.html");
+}
+async function loadOrders(){
+if(!allowed||busy)return;
+busy=true;const request=++sequence;orders=[];loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
+try{
+const collected=[];const pageSize=200,limit=2000;
+for(let from=0;from<=limit;from+=pageSize){
+const {data,error}=await client.from("transport_orders")
+.select("id,order_number,quote_id,payment_id,payment_method,mode,status,scheduled_at,scheduled_end_at,driver_id,quote:quotes!transport_orders_quote_id_fkey(id,quote_number,customer_name,pickup_address,extra_addresses,delivery_address,total_incl_vat),payment:payments!transport_orders_payment_id_fkey(id,quote_id,mode,status)")
+.eq("mode","TEST").order("scheduled_at",{ascending:true,nullsFirst:false}).order("id",{ascending:true}).range(from,Math.min(from+pageSize-1,limit));
+if(!allowed||request!==sequence)return;
+if(error||!Array.isArray(data)||data.some(r=>r.mode!=="TEST"))throw new Error("Planning niet toegankelijk of ongeldig");
+collected.push(...data);if(data.length<pageSize||collected.length>limit)break;
+}
+if(!allowed||request!==sequence)return;
+truncated=collected.length>limit;orders=collected.slice(0,limit);loaded=true;render();
+}catch{
+if(allowed&&request===sequence){orders=[];loaded=false;render();notice("De planning kon niet worden opgehaald. Controleer je verbinding en toegangsrechten en klik op Vernieuwen.",true);}
+}finally{if(allowed&&request===sequence){busy=false;el("refresh").disabled=false}}
+}
+el("search").addEventListener("input",render);
+el("statusFilter").addEventListener("change",render);
+el("dateFilter").addEventListener("change",render);
+el("refresh").addEventListener("click",loadOrders);
+el("reset").addEventListener("click",()=>{el("search").value="";el("statusFilter").value="";el("dateFilter").value="";render()});
+async function start(){
+try{
+if(!client)throw new Error("Configuratie ontbreekt");
+const {data,error}=await client.auth.getUser();
+if(error||data?.user?.app_metadata?.dvk_role!=="ADMIN"){endAccess();return}
+allowed=true;el("sessionNotice").hidden=true;el("page").hidden=false;
+client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"||(!session&&event!=="INITIAL_SESSION")||(session&&session.user?.app_metadata?.dvk_role!=="ADMIN"))endAccess()});
+await loadOrders();
+}catch{el("sessionNotice").className="notice error";el("sessionNotice").textContent="Het portaal kon niet worden geladen. Vernieuw de pagina."}
+}
+start();
+</script>
+</body>
+</html>
