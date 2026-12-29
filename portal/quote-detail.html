@@ -230,6 +230,8 @@ header .button {
 .reject { background:#991b1b; color:white; }
 #paymentDialog { width:min(520px,95vw); border:1px solid #e2e8f0; border-radius:9px; padding:24px; color:#172b42; }
 #paymentDialog::backdrop { background:rgba(15,23,42,.65); }
+#resumePaymentDialog { width:min(520px,95vw); border:1px solid #e2e8f0; border-radius:9px; padding:24px; color:#172b42; }
+#resumePaymentDialog::backdrop { background:rgba(15,23,42,.65); }
 #paymentSummary, #paymentNotice { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 #paymentTestBadge { background:#fef3c7; color:#92400e; vertical-align:middle; margin-left:8px; }
 #paymentActions { margin-top:20px; }
@@ -333,7 +335,7 @@ header .button {
                 </select>
                 <label for="reviewNote">Interne opmerking (verplicht bij afwijzing)</label>
                 <textarea id="reviewNote" maxlength="2000"></textarea>
-                <p class="help">Controleer eerst de beschikbaarheid. Deze beoordeling verstuurt geen e-mail of betaalverzoek en plant geen transport in.</p>
+                <p class="help" id="reviewHelp">Controleer eerst de beschikbaarheid. Deze beoordeling verstuurt geen e-mail of betaalverzoek en plant geen transport in.</p>
                 <div class="actions">
                     <button id="approveButton" type="button" class="button approve">Goedkeuren</button>
                     <button id="rejectButton" type="button" class="button reject">Afwijzen</button>
@@ -347,6 +349,7 @@ header .button {
             <p class="help" id="paymentHelp"></p>
             <div class="actions" id="paymentActions">
                 <button id="createPaymentButton" type="button" class="button primary" hidden>Testbetaling aanmaken</button>
+                <button id="resumePaymentButton" type="button" class="button primary" hidden>Testbetaalproces hervatten</button>
                 <a id="openPaymentLink" class="button primary" target="_blank" rel="noopener noreferrer" hidden>Open testbetaallink</a>
                 <button id="copyPaymentButton" type="button" class="button secondary" hidden>Testbetaallink kopiëren</button>
                 <button id="checkPaymentButton" type="button" class="button secondary" hidden>Betalingsstatus controleren</button>
@@ -416,7 +419,7 @@ header .button {
 <dialog id="reviewDialog" aria-labelledby="reviewTitle">
     <h2 id="reviewTitle">Beoordeling bevestigen</h2>
     <p id="reviewSummary"></p>
-    <p class="help">De beoordeling kan momenteel niet via het portaal worden teruggedraaid.</p>
+    <p class="help" id="reviewDialogHelp">De beoordeling kan momenteel niet via het portaal worden teruggedraaid.</p>
     <div class="actions">
         <button id="cancelReview" type="button" class="button secondary">Annuleren</button>
         <button id="confirmReview" type="button" class="button primary">Bevestigen</button>
@@ -429,6 +432,15 @@ header .button {
     <div class="actions">
         <button id="cancelPayment" type="button" class="button secondary">Annuleren</button>
         <button id="confirmPayment" type="button" class="button primary">Testbetaling bevestigen</button>
+    </div>
+</dialog>
+<dialog id="resumePaymentDialog" aria-labelledby="resumePaymentTitle">
+    <h2 id="resumePaymentTitle">Testbetaalproces hervatten</h2>
+    <p id="resumePaymentSummary"></p>
+    <p class="help">Controleer eerst de actuele Mollie- en Supabase-status. De functie maakt alleen een testbetaling aan als er nog geen registratie bestaat, en verstuurt uitsluitend naar info@devechtsekoeriers.nl. Een eerder geregistreerde mail wordt niet opnieuw verzonden.</p>
+    <div class="actions">
+        <button id="cancelResumePayment" type="button" class="button secondary">Annuleren</button>
+        <button id="confirmResumePayment" type="button" class="button primary">Testproces hervatten</button>
     </div>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -449,7 +461,18 @@ let reviewLocked = false;
 let pendingReview = null;
 
 // Betalingen: uitsluitend testmodus. De server blijft leidend.
-const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031", "DVK-2026-033"]);
+const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031", "DVK-2026-033", "DVK-2026-034"]);
+const automaticPaymentQuotes = new Set(["DVK-2026-034"]);
+const paymentMailLabels = {
+    PENDING: "In afwachting",
+    SENDING: "Verzending in behandeling – niet opnieuw verzenden",
+    SENT: "Geaccepteerd door Resend (test)",
+    FAILED: "Verzending mislukt – controle vereist",
+    UNCERTAIN: "Verzending onzeker – handmatige controle vereist",
+    CANCELED: "Verzending gestopt"
+};
+let paymentMailState = { phase: "idle", row: null };
+let workflowLocked = false;
 const lockedPaymentStatuses = new Set(["CREATING", "OPEN", "PENDING", "AUTHORIZED", "PAID", "UNCERTAIN"]);
 const retryablePaymentStatuses = new Set(["FAILED", "CANCELED", "EXPIRED"]);
 const checkablePaymentStatuses = new Set(["OPEN", "PENDING", "AUTHORIZED", "PAID", "UNCERTAIN"]);
@@ -479,10 +502,23 @@ function isPaymentTestQuote(q) {
 function validPaymentAmount(q) {
     return Number.isFinite(Number(q?.total_incl_vat)) && Number(q.total_incl_vat) > 0;
 }
+function isAutomaticPaymentQuote(q) {
+    return isPaymentTestQuote(q) && automaticPaymentQuotes.has(q.quote_number);
+}
 function canCreatePayment(q) {
-    return isPaymentTestQuote(q) && validPaymentAmount(q) && !paymentBusy &&
+    const row = paymentState.row;
+    // For the automatic test, the resume action handles a missing payment.
+    return isPaymentTestQuote(q) && validPaymentAmount(q) && !paymentBusy && !reviewBusy &&
         !paymentCreateLocked && paymentState.phase === "ready" &&
-        (!paymentState.row || retryablePaymentStatuses.has(paymentState.row.status));
+        (!isAutomaticPaymentQuote(q) || !workflowLocked) &&
+        (row ? retryablePaymentStatuses.has(row.status) : !isAutomaticPaymentQuote(q));
+}
+function canResumePayment(q) {
+    const row = paymentState.row;
+    return isAutomaticPaymentQuote(q) && validPaymentAmount(q) && !paymentBusy &&
+        !reviewBusy && !workflowLocked && paymentState.phase === "ready" &&
+        paymentMailState.phase === "ready" && !paymentMailState.row &&
+        (!row || (row.status === "OPEN" && Boolean(checkoutLink(q))));
 }
 function canCheckPayment(q) {
     const row = paymentState.row;
@@ -507,7 +543,7 @@ function paymentNotice(message) {
 }
 function renderPayment(q) {
     el("paymentInfo").replaceChildren();
-    for (const id of ["createPaymentButton", "checkPaymentButton", "refreshPaymentButton", "copyPaymentButton", "openPaymentLink", "paymentLinkBox"]) el(id).hidden = true;
+    for (const id of ["createPaymentButton", "checkPaymentButton", "refreshPaymentButton", "copyPaymentButton", "openPaymentLink", "paymentLinkBox", "resumePaymentButton"]) el(id).hidden = true;
     el("openPaymentLink").removeAttribute("href");
     el("paymentLinkValue").value = "";
     el("paymentTestBadge").hidden = !isPaymentTestQuote(q);
@@ -528,7 +564,9 @@ function renderPayment(q) {
         el("paymentHelp").textContent = "De Mollie-module is alleen actief voor de aangewezen testoffertes. Er wordt nog geen echte betaling aangemaakt.";
         return;
     }
-    el("paymentHelp").textContent = "Uitsluitend testmodus: er wordt geen werkelijk bedrag geïncasseerd, geen betaalverzoek per e-mail verstuurd en geen transport ingepland.";
+    el("paymentHelp").textContent = isAutomaticPaymentQuote(q)
+        ? "Uitsluitend testmodus: de testbetaalmail wordt alleen naar info@devechtsekoeriers.nl verstuurd. Er wordt geen werkelijk bedrag geïncasseerd en geen transport ingepland."
+        : "Uitsluitend testmodus: er wordt geen werkelijk bedrag geïncasseerd, geen betaalverzoek per e-mail verstuurd en geen transport ingepland.";
     const row = paymentState.row;
     if (paymentState.phase !== "ready") {
         addField("paymentInfo", "Teststatus", paymentState.phase === "error" ? "Kon niet worden opgehaald" : "Wordt opgehaald…");
@@ -558,10 +596,29 @@ function renderPayment(q) {
         }
     }
 
+    if (isAutomaticPaymentQuote(q)) {
+        const mail = paymentMailState.row;
+        const mailStatus = paymentMailState.phase === "error" ? "Kon niet worden opgehaald" :
+            paymentMailState.phase !== "ready" ? "Wordt opgehaald…" :
+            mail ? (paymentMailLabels[mail.status] || "Onbekende status – controle vereist") : "Nog geen testbetaalmail geregistreerd";
+        addField("paymentInfo", "Verzendstatus testbetaalmail", mailStatus);
+        if (mail) {
+            addField("paymentInfo", "Ontvanger testbetaalmail", mail.recipient_email);
+            if (mail.sent_at) addField("paymentInfo", "Geaccepteerd door Resend op", formatDateTime(mail.sent_at));
+            if (mail.resend_email_id) addField("paymentInfo", "Resend-referentie", mail.resend_email_id);
+            if (mail.error_message) addField("paymentInfo", "E-mail controle-informatie", mail.error_message, true);
+        }
+        if (workflowLocked && !paymentBusy && !reviewBusy && (!mail || mail.status !== "SENT")) {
+            el("paymentHelp").textContent += " Controleer na een onderbreking eerst Mollie en Supabase en laad daarna de pagina opnieuw om eventueel te hervatten.";
+        }
+    }
+
     el("refreshPaymentButton").hidden = false;
     el("refreshPaymentButton").disabled = paymentBusy || paymentState.phase === "loading";
     el("createPaymentButton").hidden = !canCreatePayment(q);
     el("checkPaymentButton").hidden = !canCheckPayment(q);
+    el("resumePaymentButton").hidden = !canResumePayment(q);
+    el("resumePaymentButton").textContent = row?.status === "OPEN" ? "Testbetaalmail versturen" : "Testbetaalproces hervatten";
 
     const url = checkoutLink(q);
     if (url) {
@@ -579,6 +636,7 @@ function renderPayment(q) {
 async function loadPayments(q) {
     const sequence = ++paymentReadSequence;
     paymentState = { phase: "loading", row: null, count: 0 };
+    paymentMailState = { phase: "loading", row: null };
     renderPayment(q);
     if (!isPaymentTestQuote(q)) return;
     try {
@@ -595,9 +653,25 @@ async function loadPayments(q) {
             || data.find(p => !retryablePaymentStatuses.has(p.status))
             || data[0] || null;
         paymentState = { phase: "ready", row, count: data.length };
+        if (isAutomaticPaymentQuote(q) && row) {
+            try {
+                const { data: mail, error: mailError } = await client.from("payment_email_outbox")
+                    .select("id,payment_id,recipient_email,mode,status,resend_email_id,error_message,sent_at")
+                    .eq("payment_id", row.id).eq("mode", "TEST").maybeSingle();
+                if (sequence !== paymentReadSequence || currentQuote?.id !== q.id) return;
+                if (mailError) throw new Error("E-mailregistratie niet beschikbaar");
+                paymentMailState = { phase: "ready", row: mail || null };
+            } catch {
+                if (sequence !== paymentReadSequence || currentQuote?.id !== q.id) return;
+                paymentMailState = { phase: "error", row: null };
+            }
+        } else {
+            paymentMailState = { phase: "ready", row: null };
+        }
     } catch {
         if (sequence !== paymentReadSequence || currentQuote?.id !== q.id) return;
         paymentState = { phase: "error", row: null, count: 0 };
+        paymentMailState = { phase: "error", row: null };
     }
     renderPayment(q);
 }
@@ -635,6 +709,47 @@ async function runPaymentAction(kind) {
         }
     }
 }
+
+async function resumePaymentWorkflow() {
+    const q = currentQuote;
+    if (!canResumePayment(q)) return;
+    paymentBusy = true;
+    workflowLocked = true;
+    renderPayment(q);
+    paymentNotice("Testbetaalproces wordt verwerkt…");
+    let result = null;
+    let confirmed = false;
+    try {
+        const { data, error } = await client.functions.invoke("dvk-approve-and-payment", {
+            body: { action: "resume_payment", quote_number: q.quote_number }
+        });
+        if (!error && data?.mode === "TEST") result = data;
+        confirmed = result?.success === true;
+    } catch {
+        confirmed = false;
+    } finally {
+        if (currentQuote?.id === q.id) await loadPayments(q);
+        paymentBusy = false;
+        if (currentQuote?.id === q.id) {
+            if (confirmed && paymentMailState.row?.status === "SENT") workflowLocked = false;
+            renderPayment(q);
+            paymentNotice(confirmed && paymentMailState.row?.status === "SENT"
+                ? "Testbetaalmail geaccepteerd door Resend. Controleer je zakelijke mailbox."
+                : (result?.message || "Testbetaalproces niet bevestigd. Controleer de actuele registratie; herhaal niet blind."));
+        }
+    }
+}
+
+el("resumePaymentButton").addEventListener("click", () => {
+    if (!canResumePayment(currentQuote)) return;
+    el("resumePaymentSummary").textContent = "Offerte: " + currentQuote.quote_number + " – " + money(currentQuote.total_incl_vat);
+    el("resumePaymentDialog").showModal();
+});
+el("cancelResumePayment").addEventListener("click", () => el("resumePaymentDialog").close());
+el("confirmResumePayment").addEventListener("click", () => {
+    el("resumePaymentDialog").close();
+    resumePaymentWorkflow();
+});
 
 el("createPaymentButton").addEventListener("click", () => {
     if (!canCreatePayment(currentQuote)) return;
@@ -688,6 +803,9 @@ function renderReview(q) {
     }
     if (q.approval_status !== "PENDING") addField("reviewInfo", "Interne opmerking", q.approval_note, true);
     el("reviewControls").hidden = !canReview(q);
+    el("reviewHelp").textContent = automaticPaymentQuotes.has(q.quote_number)
+        ? "Controleer eerst de beschikbaarheid. Bij goedkeuring met voorafbetaling worden een Mollie-testbetaling en een testbetaalmail naar info@devechtsekoeriers.nl aangemaakt. Er wordt geen transport ingepland."
+        : "Controleer eerst de beschikbaarheid. Deze beoordeling verstuurt geen e-mail of betaalverzoek en plant geen transport in.";
     const privateCustomer = String(q.customer_type).toLowerCase() === "particulier";
     el("reviewPayment").querySelector('[value="INVOICE"]').disabled = privateCustomer;
     el("reviewPayment").querySelector('[value="INVOICE"]').hidden = privateCustomer;
@@ -702,6 +820,10 @@ function openReview(decision) {
     if (decision === "REJECTED" && !note) return reviewNotice("Een reden voor afwijzing is verplicht.");
     pendingReview = { p_quote_number: currentQuote.quote_number, p_decision: decision, p_payment_method: payment, p_note: note || null };
     el("reviewSummary").textContent = ["Offerte: " + currentQuote.quote_number, "Klant: " + display(currentQuote.customer_name), "Totaal incl. btw: " + money(currentQuote.total_incl_vat), "Beslissing: " + (decision === "APPROVED" ? "Goedkeuren" : "Afwijzen"), "Betaalvoorwaarden: " + (payment === "PREPAID" ? "Voorafbetaling" : payment === "INVOICE" ? "Op factuur – 14 dagen" : "Niet van toepassing"), "Opmerking: " + display(note)].join("\n");
+    const automatic = decision === "APPROVED" && payment === "PREPAID" && automaticPaymentQuotes.has(currentQuote.quote_number);
+    el("reviewDialogHelp").textContent = automatic
+        ? "Na bevestiging wordt de interne goedkeuring opgeslagen en automatisch een testbetaling en testbetaalmail naar info@devechtsekoeriers.nl aangevraagd. De beoordeling kan momenteel niet via het portaal worden teruggedraaid."
+        : "De beoordeling kan momenteel niet via het portaal worden teruggedraaid.";
     el("reviewDialog").showModal();
 }
 el("approveButton").addEventListener("click", () => openReview("APPROVED"));
@@ -715,15 +837,33 @@ el("confirmReview").addEventListener("click", async () => {
     reviewLocked = true;
     el("reviewDialog").close();
     el("reviewControls").hidden = true;
-    reviewNotice("Beoordeling wordt verwerkt...");
+    const automatic = request.p_decision === "APPROVED" &&
+        request.p_payment_method === "PREPAID" && automaticPaymentQuotes.has(request.p_quote_number);
+    if (automatic) workflowLocked = true;
+    reviewNotice(automatic ? "Goedkeuring, testbetaling en testbetaalmail worden verwerkt…" : "Beoordeling wordt verwerkt...");
+    let workflowConfirmed = false;
     try {
-        const { data, error } = await client.rpc("dvk_review_quote", request);
-        reviewNotice(error || data !== true ? "Beoordeling niet bevestigd: " + (error?.message || "Onbekend resultaat") + ". Controleer de actuele status." : "Beoordeling opgeslagen.");
+        if (automatic) {
+            const { data, error } = await client.functions.invoke("dvk-approve-and-payment", {
+                body: { action: "approve_and_pay", quote_number: request.p_quote_number, note: request.p_note }
+            });
+            workflowConfirmed = !error && data?.mode === "TEST" && data?.success === true;
+            reviewNotice(!error && data?.mode === "TEST" && typeof data.message === "string"
+                ? data.message
+                : "Gecombineerde verwerking niet bevestigd. Controleer de opgeslagen goedkeurings-, betalings- en verzendstatus.");
+        } else {
+            const { data, error } = await client.rpc("dvk_review_quote", request);
+            reviewNotice(error || data !== true ? "Beoordeling niet bevestigd: " + (error?.message || "Onbekend resultaat") + ". Controleer de actuele status." : "Beoordeling opgeslagen.");
+        }
     } catch (error) {
-        reviewNotice("Beoordeling niet bevestigd. Controleer de actuele status voordat u opnieuw probeert.");
+        reviewNotice("Beoordeling of vervolgactie niet bevestigd. Controleer de actuele status voordat u opnieuw probeert.");
     } finally {
         reviewBusy = false;
         await loadQuote();
+        if (automatic && workflowConfirmed && paymentMailState.row?.status === "SENT") {
+            workflowLocked = false;
+            if (currentQuote?.quote_number === request.p_quote_number) renderPayment(currentQuote);
+        }
         if (currentQuote?.approval_status === "PENDING") reviewNotice(el("reviewMessage").textContent + " Vernieuw de pagina voordat u opnieuw probeert.");
     }
 });
@@ -1372,6 +1512,7 @@ if (client) {
             currentQuoteNumber = null;
             currentQuote = null;
             paymentReadSequence++;
+            if (el("resumePaymentDialog").open) el("resumePaymentDialog").close();
             if (el("paymentDialog").open) el("paymentDialog").close();
             if (el("reviewDialog").open) el("reviewDialog").close();
             if (el("sendDialog").open) el("sendDialog").close();
