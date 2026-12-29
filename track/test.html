@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Track &amp; Trace (test) | De Vechtse Koeriers</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      --navy: #172b42;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --bg: #f1f5f9;
+      --green: #166534;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--navy);
+      font: 16px/1.5 Arial, Helvetica, sans-serif;
+    }
+    header { background: var(--navy); color: #fff; }
+    .header-inner {
+      max-width: 1030px;
+      padding: 22px 24px;
+      margin: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: block; font-size: 30px; letter-spacing: 2px; font-weight: 700; line-height: 1.15; }
+    .brand-sub { display: block; margin-top: 5px; font-size: 12px; letter-spacing: .5px; }
+    .test-label {
+      display: inline-block;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 12px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    main { max-width: 1030px; margin: 32px auto; padding: 0 24px 24px; }
+    h1 { font-size: clamp(26px, 4vw, 36px); letter-spacing: -.5px; margin: 0 0 7px; line-height: 1.2; }
+    h2 { font-size: 20px; margin: 0 0 16px; }
+    p { margin: 0; }
+    .intro { color: var(--muted); margin: 0 0 24px; }
+    .notice {
+      background: #fff7db;
+      border: 1px solid #f5e1a3;
+      border-radius: 8px;
+      padding: 13px 16px;
+      color: #75490d;
+      margin-bottom: 20px;
+      font-size: 14px;
+    }
+    .panel {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    label { display: block; font-weight: 700; font-size: 14px; margin-bottom: 8px; }
+    .form-row { display: flex; align-items: stretch; gap: 12px; }
+    input {
+      min-width: 0;
+      flex: 1;
+      width: 100%;
+      height: 48px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: var(--navy);
+      background: white;
+      font: inherit;
+    }
+    button {
+      background: var(--navy);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      color: white;
+      padding: 12px 19px;
+      min-height: 48px;
+      cursor: pointer;
+      font: 700 14px Arial, sans-serif;
+    }
+    button.secondary { background: #e8eef4; color: var(--navy); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #628fbd; outline-offset: 3px; }
+    .hint { margin-top: 10px; font-size: 13px; color: var(--muted); }
+    .message { margin-top: 14px; padding: 12px 14px; border-radius: 6px; background: #e8eef4; font-size: 14px; }
+    .message.error { background: #fef2f2; color: #991b1b; }
+    .message.success { background: #dcfce7; color: var(--green); }
+    [hidden] { display: none !important; }
+    .result-head {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 18px;
+    }
+    .field-label { color: var(--muted); font-size: 13px; font-weight: 700; }
+    .order-number { font-size: 21px; font-weight: 700; overflow-wrap: anywhere; }
+    .status-card { padding: 20px; border: 1px solid #ccdfef; background: #f4f8fc; border-radius: 8px; margin-bottom: 26px; }
+    .current-status { font-weight: bold; font-size: clamp(21px, 3.2vw, 27px); line-height: 1.25; margin: 5px 0 10px; }
+    .status-detail { color: var(--muted); font-size: 14px; }
+    .progress { height: 8px; border-radius: 8px; background: #dce5ed; margin: 18px 0 8px; overflow: hidden; }
+    .progress-fill { width: 0%; height: 100%; background: #238a58; border-radius: 8px; }
+    .progress-text { font-size: 13px; font-weight: 700; }
+    .timeline { margin: 0; padding: 0; list-style: none; }
+    .timeline li { display: grid; grid-template-columns: 19px minmax(0, 1fr); gap: 12px; position: relative; padding-bottom: 21px; }
+    .timeline li:last-child { padding-bottom: 0; }
+    .timeline li:not(:last-child)::before {
+      content: ""; position: absolute; width: 2px; left: 8px; top: 17px; bottom: 1px; background: #dce5ed;
+    }
+    .dot { width: 16px; height: 16px; margin-top: 4px; background: #25a95f; border: 3px solid #d5f7e4; border-radius: 100%; z-index: 1; }
+    .timeline li:last-child .dot { background: var(--navy); border-color: #c9daeb; }
+    .event-title { display: block; font-weight: 700; font-size: 15px; }
+    .event-time { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; }
+    .latest { display: inline-block; font-size: 11px; font-weight: 700; background: #dbeafe; color: #1d4ed8; padding: 3px 7px; border-radius: 4px; margin-top: 5px; }
+    .footer-note { color: var(--muted); font-size: 13px; margin-top: 20px; }
+    footer { border-top: 1px solid var(--line); padding-top: 16px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 580px) {
+      main { margin: 22px auto; padding: 0 14px 20px; }
+      .header-inner { padding: 17px 16px; }
+      .panel { padding: 17px; }
+      .form-row { flex-direction: column; }
+      .form-row button { width: 100%; }
+      .status-card { padding: 15px; }
+      .result-head .secondary { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div>
+        <span class="brand">DVK</span>
+        <span class="brand-sub">DE VECHTSE KOERIERS</span>
+      </div>
+      <span class="test-label">TESTMODUS</span>
+    </div>
+  </header>
+
+  <main>
+    <h1>Track &amp; Trace</h1>
+    <p class="intro">Volg de status van uw testtransport.</p>
+    <div class="notice"><strong>Uitsluitend test:</strong> deze pagina toont een gesimuleerd transport. Er wordt geen echte rit gevolgd en er is geen aflevering bevestigd.</div>
+
+    <section class="panel" aria-labelledby="lookup-title">
+      <h2 id="lookup-title">Transport volgen</h2>
+      <form id="lookupForm" autocomplete="off" novalidate>
+        <label for="trackingCode">Testtrackingcode</label>
+        <div class="form-row">
+          <input id="trackingCode" type="text" inputmode="text"
+                 maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="Plak hier uw testtrackingcode" aria-describedby="codeHint">
+          <button id="lookupButton" type="submit">Transport volgen</button>
+        </div>
+        <p id="codeHint" class="hint">Gebruik de unieke toegangscode van uw testtransport, niet het offertenummer.</p>
+      </form>
+      <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <section id="result" class="panel" aria-labelledby="orderTitle" hidden>
+      <div class="result-head">
+        <div>
+          <div class="field-label">Transportopdracht</div>
+          <div id="orderTitle" class="order-number"></div>
+        </div>
+        <button id="refreshButton" class="secondary" type="button">Vernieuwen</button>
+      </div>
+
+      <div class="status-card">
+        <div class="field-label">Huidige teststatus</div>
+        <div id="currentStatus" class="current-status"></div>
+        <div id="statusDetail" class="status-detail"></div>
+        <div class="progress" aria-hidden="true"><div id="progressFill" class="progress-fill"></div></div>
+        <p id="progressText" class="progress-text"></p>
+        <p id="lastUpdated" class="hint"></p>
+      </div>
+
+      <h2>Statusgeschiedenis</h2>
+      <ol id="timeline" class="timeline"></ol>
+      <p class="footer-note">Alle tijden worden weergegeven in de Nederlandse tijdzone (Europe/Amsterdam). Dit overzicht bevat geen live GPS-gegevens of afleverbevestiging.</p>
+    </section>
+
+    <footer>De Vechtse Koeriers · Track &amp; Trace-testomgeving</footer>
+  </main>
+
+  <!-- Hergebruik uitsluitend de bestaande publieke Supabase-clientconfiguratie.
+       Voeg hier nooit een service-role key of betaalgegevens toe. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/DVK/public/js/supabase-config.js?v=2"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const STAGES = [
+        ["READY", "Gereed voor uitvoering", "Het testtransport staat klaar voor uitvoering."],
+        ["EN_ROUTE_PICKUP", "Onderweg naar ophaaladres", "De testchauffeur is onderweg naar het eerste adres."],
+        ["ARRIVED_PICKUP", "Aangekomen bij ophaaladres", "De aankomst bij het ophaaladres is als test geregistreerd."],
+        ["PICKED_UP", "Zending opgehaald", "Het ophalen van de zending is als test geregistreerd."],
+        ["EN_ROUTE_EXTRA", "Onderweg naar extra adres", "De testchauffeur is onderweg naar de tussenstop."],
+        ["ARRIVED_EXTRA", "Aangekomen bij extra adres", "De aankomst bij de tussenstop is als test geregistreerd."],
+        ["EXTRA_STOP_COMPLETED", "Extra stop afgerond", "De tussenstop is als test afgerond."],
+        ["EN_ROUTE_DELIVERY", "Onderweg naar bezorgadres", "De testchauffeur is onderweg naar het bezorgadres."],
+        ["ARRIVED_DELIVERY", "Aangekomen bij bezorgadres", "De aankomst is als test geregistreerd. De zending is nog niet als afgeleverd bevestigd."]
+      ];
+      const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const FORMATTER = new Intl.DateTimeFormat("nl-NL", {
+        timeZone: "Europe/Amsterdam",
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+      });
+
+      const $ = (id) => document.getElementById(id);
+      const form = $("lookupForm");
+      const codeInput = $("trackingCode");
+      const lookupButton = $("lookupButton");
+      const refreshButton = $("refreshButton");
+      const message = $("message");
+      const result = $("result");
+      let busy = false;
+      let requestGeneration = 0;
+      let activeController = null;
+
+      function setMessage(text, kind) {
+        message.textContent = text;
+        message.className = "message" + (kind ? " " + kind : "");
+        message.hidden = !text;
+        message.setAttribute("role", kind === "error" ? "alert" : "status");
+      }
+
+      function clearResult() {
+        result.hidden = true;
+        $("timeline").replaceChildren();
+        $("orderTitle").textContent = "";
+        $("currentStatus").textContent = "";
+        $("statusDetail").textContent = "";
+        $("progressText").textContent = "";
+        $("lastUpdated").textContent = "";
+        $("progressFill").style.width = "0%";
+      }
+
+      function setBusy(value) {
+        busy = value;
+        lookupButton.disabled = value;
+        refreshButton.disabled = value;
+        codeInput.disabled = value;
+        lookupButton.textContent = value ? "Ophalen…" : "Transport volgen";
+        form.setAttribute("aria-busy", String(value));
+      }
+
+      function validDate(value) {
+        return typeof value === "string" && Number.isFinite(Date.parse(value));
+      }
+
+      function validate(data) {
+        if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+        if (data.mode !== "TEST" || data.order_number !== "DVK-TR-2026-036") return false;
+        const n = data.event_no;
+        if (!Number.isInteger(n) || n < 1 || n > STAGES.length) return false;
+        if (data.status !== STAGES[n - 1][0] || !validDate(data.updated_at)) return false;
+        if (!Array.isArray(data.history) || data.history.length !== n) return false;
+        return data.history.every((event, index) =>
+          event && event.event_no === index + 1 &&
+          event.status === STAGES[index][0] &&
+          validDate(event.recorded_at)
+        );
+      }
+
+      function timeText(value) {
+        return FORMATTER.format(new Date(value));
+      }
+
+      function display(data) {
+        const n = data.event_no;
+        const stage = STAGES[n - 1];
+        $("orderTitle").textContent = data.order_number;
+        $("currentStatus").textContent = stage[1];
+        $("statusDetail").textContent = stage[2];
+        $("progressFill").style.width = (100 * n / STAGES.length) + "%";
+        $("progressText").textContent = n + " van " + STAGES.length + " teststappen geregistreerd";
+        $("lastUpdated").textContent = "Laatste statuswijziging: " + timeText(data.updated_at);
+
+        const timeline = $("timeline");
+        const fragment = document.createDocumentFragment();
+        data.history.forEach((event, index) => {
+          const li = document.createElement("li");
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.setAttribute("aria-hidden", "true");
+          const content = document.createElement("div");
+          const title = document.createElement("span");
+          title.className = "event-title";
+          title.textContent = STAGES[index][1];
+          const time = document.createElement("time");
+          time.className = "event-time";
+          time.dateTime = event.recorded_at;
+          time.textContent = timeText(event.recorded_at);
+          content.append(title, time);
+          if (index === n - 1) {
+            li.setAttribute("aria-current", "step");
+            const latest = document.createElement("span");
+            latest.className = "latest";
+            latest.textContent = "Huidige status";
+            content.append(latest);
+          }
+          li.append(dot, content);
+          fragment.append(li);
+        });
+        timeline.replaceChildren(fragment);
+        result.hidden = false;
+      }
+
+      async function lookup() {
+        if (busy) return;
+
+        clearResult();
+        setMessage("", "");
+        const code = codeInput.value.trim();
+        if (!UUID.test(code)) {
+          setMessage("Vul een geldige testtrackingcode in.", "error");
+          codeInput.focus();
+          return;
+        }
+
+        // De code gaat uitsluitend naar de afgeschermde RPC.
+        // Niet in URLs, lokale opslag, HTML of consolelogs opslaan.
+        const client = window.supabaseClient;
+        if (!client || typeof client.rpc !== "function") {
+          setMessage("De testomgeving kan niet worden geladen. Vernieuw de pagina en probeer het opnieuw.", "error");
+          return;
+        }
+
+        const generation = ++requestGeneration;
+        setBusy(true);
+        setMessage("Transportstatus ophalen…", "");
+        let timeout;
+        const controller = new AbortController();
+        activeController = controller;
+        try {
+          let request = client.rpc("dvk_lookup_test_tracking", { p_token: code });
+          if (typeof request.abortSignal === "function") {
+            request = request.abortSignal(controller.signal);
+          }
+          const response = await Promise.race([
+            Promise.resolve(request),
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => {
+                controller.abort();
+                reject(new Error("timeout"));
+              }, 15000);
+            })
+          ]);
+          if (generation !== requestGeneration) return;
+          if (!response || response.error) {
+            setMessage("De teststatus kon niet worden opgehaald. Probeer het later opnieuw.", "error");
+            return;
+          }
+          if (response.data == null) {
+            setMessage("Geen testtransport gevonden. Controleer of de code juist en nog geldig is.", "error");
+            return;
+          }
+          if (!validate(response.data)) {
+            setMessage("De ontvangen teststatus kan niet veilig worden weergegeven.", "error");
+            return;
+          }
+          display(response.data);
+          setMessage("Testtransport gevonden.", "success");
+        } catch {
+          if (generation === requestGeneration) {
+            setMessage("De teststatus kon niet worden opgehaald. Probeer het opnieuw.", "error");
+          }
+        } finally {
+          clearTimeout(timeout);
+          if (generation === requestGeneration) {
+            activeController = null;
+            setBusy(false);
+          }
+        }
+      }
+
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        void lookup();
+      });
+      refreshButton.addEventListener("click", () => void lookup());
+      codeInput.addEventListener("input", () => {
+        if (!busy) {
+          clearResult();
+          setMessage("", "");
+        }
+      });
+      // Wis ingevoerde codes en resultaten als de pagina verlaten wordt.
+      // Hiermee blijft ook een herstelde pagina uit de back/forward-cache schoon.
+      window.addEventListener("pagehide", () => {
+        ++requestGeneration;
+        if (activeController) activeController.abort();
+        activeController = null;
+        setBusy(false);
+        codeInput.value = "";
+        clearResult();
+        setMessage("", "");
+      });
+    })();
+  </script>
+</body>
+</html>
