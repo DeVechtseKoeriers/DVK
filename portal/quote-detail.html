@@ -449,7 +449,7 @@ let reviewLocked = false;
 let pendingReview = null;
 
 // Betalingen: uitsluitend testmodus. De server blijft leidend.
-const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031"]);
+const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031", "DVK-2026-033"]);
 const lockedPaymentStatuses = new Set(["CREATING", "OPEN", "PENDING", "AUTHORIZED", "PAID", "UNCERTAIN"]);
 const retryablePaymentStatuses = new Set(["FAILED", "CANCELED", "EXPIRED"]);
 const checkablePaymentStatuses = new Set(["OPEN", "PENDING", "AUTHORIZED", "PAID", "UNCERTAIN"]);
