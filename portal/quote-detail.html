@@ -481,12 +481,12 @@ let reviewLocked = false;
 let pendingReview = null;
 
 // Betalingen: uitsluitend testmodus. De server blijft leidend.
-const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031", "DVK-2026-033", "DVK-2026-034", "DVK-2026-035"]);
-const automaticPaymentQuotes = new Set(["DVK-2026-034", "DVK-2026-035"]);
-const planningTestQuotes = new Set(["DVK-2026-034", "DVK-2026-035"]);
+const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031", "DVK-2026-033", "DVK-2026-034", "DVK-2026-035", "DVK-2026-036"]);
+const automaticPaymentQuotes = new Set(["DVK-2026-034", "DVK-2026-035", "DVK-2026-036"]);
+const planningTestQuotes = new Set(["DVK-2026-034", "DVK-2026-035", "DVK-2026-036"]);
 let transportOrderState = { phase: "idle", row: null };
 let transportOrderReadSequence = 0;
-const confirmationTestQuotes = new Set(["DVK-2026-035"]);
+const confirmationTestQuotes = new Set(["DVK-2026-035", "DVK-2026-036"]);
 let transportConfirmationState = { phase: "idle", row: null };
 let transportConfirmationBusy = false;
 let transportConfirmationLocked = false;
@@ -684,7 +684,7 @@ function isConfirmationTestQuote(q) {
 function canSendTransportConfirmation(q) {
     const order = transportOrderState.row;
     const payment = paymentState.row;
-    return isConfirmationTestQuote(q) && prepaidApproved(q) &&
+    return isConfirmationTestQuote(q) && q.quote_number === "DVK-2026-035" && prepaidApproved(q) &&
         ["NL", "EN"].includes(q.language) &&
         !paymentBusy && !reviewBusy && !transportConfirmationBusy &&
         !transportConfirmationLocked &&
@@ -718,6 +718,8 @@ function renderTransportConfirmationFields(q, order) {
         label = transportConfirmationLabels[mail.status] || "Onbekende verzendstatus – controle vereist";
     } else if (order.status === "CONFIRMED" || order.confirmed_at) {
         label = "Bevestiging geregistreerd, e-mailregistratie ontbreekt – controle vereist";
+    } else if (q.quote_number === "DVK-2026-036") {
+        label = "Wacht op automatische testbevestiging";
     } else if (transportConfirmationLocked) {
         label = "Verzendpoging gestart – controleer de registratie";
     } else {
@@ -763,6 +765,10 @@ function renderTransportOrder(q) {
     help.textContent = "Uitsluitend administratieve testplanning. Geen echte reservering, geen definitieve klantbevestiging en geen opdracht in het chauffeursportaal. Capaciteit wordt nog niet automatisch gecontroleerd.";
     if (isConfirmationTestQuote(q)) {
         help.textContent += " De testbevestiging wordt uitsluitend naar info@devechtsekoeriers.nl verstuurd. Acceptatie door Resend betekent nog niet dat de e-mail in de inbox is bezorgd.";
+    }
+
+    if (q.quote_number === "DVK-2026-036") {
+        help.textContent += " De webhook vraagt de testbevestiging automatisch aan na een geverifieerde geslaagde testbetaling en geregistreerde testplanning. Gebruik Planning vernieuwen om de opgeslagen status te bekijken. Controleer bij aanhoudende vertraging de webhooklogs en Supabase; verstuur niet handmatig opnieuw.";
     }
 
     if (transportOrderState.phase === "error") {
