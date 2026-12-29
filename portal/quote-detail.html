@@ -362,8 +362,17 @@ header .button {
             <p id="paymentNotice" role="status" aria-live="polite" hidden></p>
         </section>
 
+        <section class="panel" id="transportPlanningPanel">
+            <h2>9. Transportplanning <span class="status status-wijzigingsverzoek" id="transportTestBadge" hidden>TESTMODUS</span></h2>
+            <div class="grid" id="transportOrderInfo" aria-live="polite"></div>
+            <p class="help" id="transportPlanningHelp"></p>
+            <div class="actions">
+                <button id="refreshTransportButton" type="button" class="button secondary" hidden>Planning vernieuwen</button>
+            </div>
+        </section>
+
         <section class="panel">
-            <h2>9. Acties</h2>
+            <h2>10. Acties</h2>
 
             <p class="help">
                 Bekijk de offerte voordat deze wordt verzonden.
@@ -463,6 +472,17 @@ let pendingReview = null;
 // Betalingen: uitsluitend testmodus. De server blijft leidend.
 const testPaymentQuotes = new Set(["DVK-2026-029", "DVK-2026-031", "DVK-2026-033", "DVK-2026-034", "DVK-2026-035"]);
 const automaticPaymentQuotes = new Set(["DVK-2026-034", "DVK-2026-035"]);
+const planningTestQuotes = new Set(["DVK-2026-034", "DVK-2026-035"]);
+let transportOrderState = { phase: "idle", row: null };
+let transportOrderReadSequence = 0;
+const planningLabels = {
+    READY_TO_PLAN: "Gereed voor testplanning",
+    PLANNED: "Testtransport ingepland",
+    CONFIRMED: "Testbevestiging geregistreerd",
+    IN_PROGRESS: "Testtransport onderweg",
+    DELIVERED: "Testtransport afgeleverd",
+    CANCELLED: "Testtransport geannuleerd"
+};
 const paymentMailLabels = {
     PENDING: "In afwachting",
     SENDING: "Verzending in behandeling – niet opnieuw verzenden",
@@ -565,7 +585,7 @@ function renderPayment(q) {
         return;
     }
     el("paymentHelp").textContent = isAutomaticPaymentQuote(q)
-        ? "Uitsluitend testmodus: de testbetaalmail wordt alleen naar info@devechtsekoeriers.nl verstuurd. Er wordt geen werkelijk bedrag geïncasseerd en geen transport ingepland."
+        ? "Uitsluitend testmodus: de testbetaalmail gaat alleen naar info@devechtsekoeriers.nl. Na een geslaagde testbetaling kan een administratieve testplanning worden geregistreerd. Er wordt geen echt bedrag geïncasseerd of echte rit gereserveerd."
         : "Uitsluitend testmodus: er wordt geen werkelijk bedrag geïncasseerd, geen betaalverzoek per e-mail verstuurd en geen transport ingepland.";
     const row = paymentState.row;
     if (paymentState.phase !== "ready") {
@@ -633,6 +653,111 @@ function renderPayment(q) {
     }
 }
 
+function isPlanningTestQuote(q) {
+    return Boolean(q && planningTestQuotes.has(q.quote_number));
+}
+function renderTransportOrder(q) {
+    const info = el("transportOrderInfo");
+    const help = el("transportPlanningHelp");
+    const button = el("refreshTransportButton");
+    info.replaceChildren();
+    el("transportTestBadge").hidden = !isPlanningTestQuote(q);
+    button.hidden = !isPlanningTestQuote(q);
+    button.disabled = transportOrderState.phase === "loading" || paymentState.phase === "loading" || paymentBusy;
+
+    function statusField(label, css = "") {
+        const field = document.createElement("div");
+        const caption = document.createElement("div");
+        caption.className = "field-label";
+        caption.textContent = "Transportstatus";
+        const badge = document.createElement("span");
+        badge.className = "status" + (css ? " " + css : "");
+        badge.textContent = label;
+        field.append(caption, badge);
+        info.appendChild(field);
+    }
+
+    if (!isPlanningTestQuote(q)) {
+        statusField("Nog niet beschikbaar");
+        help.textContent = "Automatische transportplanning is momenteel alleen actief voor de aangewezen testoffertes.";
+        return;
+    }
+    help.textContent = "Uitsluitend administratieve testplanning. Geen echte reservering, geen definitieve klantbevestiging en geen opdracht in het chauffeursportaal. Capaciteit wordt nog niet automatisch gecontroleerd.";
+
+    if (transportOrderState.phase === "error") {
+        statusField("Planning kon niet worden opgehaald", "status-wijzigingsverzoek");
+        return;
+    }
+    if (transportOrderState.phase !== "ready") {
+        statusField("Planning wordt opgehaald…");
+        return;
+    }
+    const row = transportOrderState.row;
+    if (row) {
+        const label = planningLabels[row.status] || "Onbekende status – controle vereist";
+        const color = row.status === "PLANNED" || row.status === "CONFIRMED" || row.status === "DELIVERED"
+            ? "status-geaccepteerd" : row.status === "CANCELLED" ? "status-afgewezen" :
+            row.status === "IN_PROGRESS" ? "status-verzonden" : "status-wijzigingsverzoek";
+        statusField(label, color);
+        addField("transportOrderInfo", "Transportopdrachtnummer", row.order_number);
+        addField("transportOrderInfo", "Geplande datum en tijd", formatDateTime(row.scheduled_at));
+        if (row.scheduled_end_at) addField("transportOrderInfo", "Geplande eindtijd", formatDateTime(row.scheduled_end_at));
+        addField("transportOrderInfo", "Aangemaakt op", formatDateTime(row.created_at));
+        addField("transportOrderInfo", "Betaalvoorwaarden", row.payment_method === "PREPAID" ? "Voorafbetaling" : row.payment_method === "INVOICE" ? "Op factuur – 14 dagen" : "Onbekend");
+        addField("transportOrderInfo", "Bevestiging geregistreerd op", row.confirmed_at ? formatDateTime(row.confirmed_at) : "Nog niet geregistreerd");
+        addField("transportOrderInfo", "Chauffeur", row.driver_id ? "Toewijzing geregistreerd (test)" : "Niet toegewezen");
+        return;
+    }
+
+    if (q.approval_status === "REJECTED" || q.status === "AFGEWEZEN") {
+        statusField("Niet van toepassing");
+    } else if (q.status !== "GEACCEPTEERD" || q.approval_status !== "APPROVED") {
+        statusField("Wacht op klantakkoord en interne goedkeuring");
+    } else if (q.payment_method !== "PREPAID") {
+        statusField("Testplanning voor deze betaalvoorwaarde nog niet actief");
+    } else if (paymentState.phase === "error") {
+        statusField("Betalingsstatus niet beschikbaar", "status-wijzigingsverzoek");
+    } else if (paymentState.phase !== "ready") {
+        statusField("Betalingsstatus wordt opgehaald…");
+    } else if (paymentState.row?.status === "PAID") {
+        statusField("Testbetaling geslaagd – wacht op testplanning", "status-wijzigingsverzoek");
+        help.textContent += " Vernieuw de planning. Controleer bij aanhoudende vertraging de webhooklogs en Supabase.";
+    } else {
+        statusField("Wacht op geslaagde testbetaling", "status-verzonden");
+        addField("transportOrderInfo", "Gewenste datum", formatDate(q.requested_date));
+        addField("transportOrderInfo", "Gewenste tijd", formatTime(q.requested_time));
+    }
+}
+
+async function loadTransportOrder(q) {
+    const sequence = ++transportOrderReadSequence;
+    transportOrderState = { phase: "loading", row: null };
+    renderTransportOrder(q);
+    if (!isPlanningTestQuote(q)) return;
+    try {
+        const { data, error } = await client.from("transport_orders")
+            .select("id,quote_id,order_number,mode,status,scheduled_at,scheduled_end_at,created_at,confirmed_at,driver_id,payment_method")
+            .eq("quote_id", q.id)
+            .eq("mode", "TEST")
+            .maybeSingle();
+        if (sequence !== transportOrderReadSequence || currentQuote?.id !== q.id) return;
+        if (error || (data && (data.mode !== "TEST" || data.quote_id !== q.id))) {
+            throw new Error("Planning niet toegankelijk of ongeldig");
+        }
+        transportOrderState = { phase: "ready", row: data || null };
+    } catch {
+        if (sequence !== transportOrderReadSequence || currentQuote?.id !== q.id) return;
+        transportOrderState = { phase: "error", row: null };
+    }
+    renderTransportOrder(q);
+}
+
+el("refreshTransportButton").addEventListener("click", async () => {
+    const q = currentQuote;
+    if (!isPlanningTestQuote(q) || transportOrderState.phase === "loading" || paymentState.phase === "loading" || paymentBusy) return;
+    await Promise.all([loadPayments(q), loadTransportOrder(q)]);
+});
+
 async function loadPayments(q) {
     const sequence = ++paymentReadSequence;
     paymentState = { phase: "loading", row: null, count: 0 };
@@ -674,6 +799,7 @@ async function loadPayments(q) {
         paymentMailState = { phase: "error", row: null };
     }
     renderPayment(q);
+    renderTransportOrder(q);
 }
 
 async function runPaymentAction(kind) {
@@ -694,10 +820,11 @@ async function runPaymentAction(kind) {
     } catch {
         confirmed = false;
     } finally {
-        if (currentQuote?.id === q.id) await loadPayments(q);
+        if (currentQuote?.id === q.id) await Promise.all([loadPayments(q), loadTransportOrder(q)]);
         paymentBusy = false;
         if (currentQuote?.id === q.id) {
             renderPayment(q);
+            renderTransportOrder(q);
             const row = paymentState.row;
             if (paymentState.phase !== "ready") {
                 paymentNotice("Actuele betalingsstatus niet geladen. Controleer de registratie in Supabase en Mollie; maak geen nieuwe betaling aan.");
@@ -728,11 +855,12 @@ async function resumePaymentWorkflow() {
     } catch {
         confirmed = false;
     } finally {
-        if (currentQuote?.id === q.id) await loadPayments(q);
+        if (currentQuote?.id === q.id) await Promise.all([loadPayments(q), loadTransportOrder(q)]);
         paymentBusy = false;
         if (currentQuote?.id === q.id) {
             if (confirmed && paymentMailState.row?.status === "SENT") workflowLocked = false;
             renderPayment(q);
+            renderTransportOrder(q);
             paymentNotice(confirmed && paymentMailState.row?.status === "SENT"
                 ? "Testbetaalmail geaccepteerd door Resend. Controleer je zakelijke mailbox."
                 : (result?.message || "Testbetaalproces niet bevestigd. Controleer de actuele registratie; herhaal niet blind."));
@@ -765,7 +893,8 @@ el("checkPaymentButton").addEventListener("click", () => runPaymentAction("check
 el("refreshPaymentButton").addEventListener("click", () => {
     if (!isPaymentTestQuote(currentQuote) || paymentBusy || paymentState.phase === "loading") return;
     paymentNotice("");
-    loadPayments(currentQuote);
+    const q = currentQuote;
+    Promise.all([loadPayments(q), loadTransportOrder(q)]);
 });
 el("copyPaymentButton").addEventListener("click", async () => {
     const url = checkoutLink(currentQuote);
@@ -804,7 +933,7 @@ function renderReview(q) {
     if (q.approval_status !== "PENDING") addField("reviewInfo", "Interne opmerking", q.approval_note, true);
     el("reviewControls").hidden = !canReview(q);
     el("reviewHelp").textContent = automaticPaymentQuotes.has(q.quote_number)
-        ? "Controleer eerst de beschikbaarheid. Bij goedkeuring met voorafbetaling worden een Mollie-testbetaling en een testbetaalmail naar info@devechtsekoeriers.nl aangemaakt. Er wordt geen transport ingepland."
+        ? "Controleer eerst de beschikbaarheid. Bij goedkeuring met voorafbetaling worden een Mollie-testbetaling en een testbetaalmail naar info@devechtsekoeriers.nl aangemaakt. Na een geslaagde testbetaling kan een testtransportopdracht worden geregistreerd; er wordt geen echte rit gereserveerd."
         : "Controleer eerst de beschikbaarheid. Deze beoordeling verstuurt geen e-mail of betaalverzoek en plant geen transport in.";
     const privateCustomer = String(q.customer_type).toLowerCase() === "particulier";
     el("reviewPayment").querySelector('[value="INVOICE"]').disabled = privateCustomer;
@@ -822,7 +951,7 @@ function openReview(decision) {
     el("reviewSummary").textContent = ["Offerte: " + currentQuote.quote_number, "Klant: " + display(currentQuote.customer_name), "Totaal incl. btw: " + money(currentQuote.total_incl_vat), "Beslissing: " + (decision === "APPROVED" ? "Goedkeuren" : "Afwijzen"), "Betaalvoorwaarden: " + (payment === "PREPAID" ? "Voorafbetaling" : payment === "INVOICE" ? "Op factuur – 14 dagen" : "Niet van toepassing"), "Opmerking: " + display(note)].join("\n");
     const automatic = decision === "APPROVED" && payment === "PREPAID" && automaticPaymentQuotes.has(currentQuote.quote_number);
     el("reviewDialogHelp").textContent = automatic
-        ? "Na bevestiging wordt de interne goedkeuring opgeslagen en automatisch een testbetaling en testbetaalmail naar info@devechtsekoeriers.nl aangevraagd. De beoordeling kan momenteel niet via het portaal worden teruggedraaid."
+        ? "Na bevestiging wordt de interne goedkeuring opgeslagen en automatisch een testbetaling en testbetaalmail naar info@devechtsekoeriers.nl aangevraagd. Een geslaagde testbetaling kan een testtransportopdracht opleveren, geen echte reservering. De beoordeling kan momenteel niet via het portaal worden teruggedraaid."
         : "De beoordeling kan momenteel niet via het portaal worden teruggedraaid.";
     el("reviewDialog").showModal();
 }
@@ -1491,7 +1620,7 @@ async function loadQuote() {
 
         currentQuoteNumber = data.quote_number;
         renderQuote(data);
-        await loadPayments(data);
+        await Promise.all([loadPayments(data), loadTransportOrder(data)]);
 
     } catch (error) {
 
@@ -1512,6 +1641,8 @@ if (client) {
             currentQuoteNumber = null;
             currentQuote = null;
             paymentReadSequence++;
+            transportOrderReadSequence++;
+            transportOrderState = { phase: "idle", row: null };
             if (el("resumePaymentDialog").open) el("resumePaymentDialog").close();
             if (el("paymentDialog").open) el("paymentDialog").close();
             if (el("reviewDialog").open) el("reviewDialog").close();
