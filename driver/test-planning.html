@@ -81,6 +81,9 @@ h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
 .saved-proof figure{margin:0;border:1px solid #d6e0ea;border-radius:8px;padding:10px;background:#fff;min-width:0}
 .saved-proof figcaption{font-size:12px;font-weight:700;color:#64748b;margin-top:8px}
 @media(max-width:540px){.photo-grid{grid-template-columns:1fr}}
+.pdf-controls{margin-top:16px;padding-top:14px;border-top:1px solid #d6e0ea}
+.pdf-controls .help,.pdf-controls .delivery-error{margin-top:10px}
+@media(max-width:540px){.pdf-controls .button{width:100%}}
 </style>
 </head>
 <body>
@@ -218,6 +221,217 @@ function validateProof(p,e){
     !Array.isArray(p.photos)||p.photos.length!==p.photo_count)return false;
  return p.photos.every((photo,i)=>photo&&photo.photo_number===i+1&&photo.mime_type==="image/jpeg"&&validJpegBase64(photo.image_base64));
 }
+/* PDF-afleverbon: uitsluitend voor testopdracht 037, zonder databasewijzigingen. */
+let pdfLibraryPromise=null;
+function loadPdfLibrary(){
+ if(window.PDFLib?.PDFDocument)return Promise.resolve(window.PDFLib);
+ if(pdfLibraryPromise)return pdfLibraryPromise;
+ pdfLibraryPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement("script");
+  script.src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+  script.async=true;script.crossOrigin="anonymous";script.referrerPolicy="no-referrer";
+  let done=false;
+  const timer=setTimeout(()=>finish(false),20000);
+  function finish(ok){
+   if(done)return;
+   done=true;clearTimeout(timer);script.onload=null;script.onerror=null;
+   if(ok&&window.PDFLib?.PDFDocument)resolve(window.PDFLib);
+   else{script.remove();reject(new Error("PDF_LIBRARY"))}
+  }
+  script.onload=()=>finish(true);script.onerror=()=>finish(false);
+  document.head.appendChild(script);
+ }).catch(err=>{pdfLibraryPromise=null;throw err});
+ return pdfLibraryPromise;
+}
+async function createDeliveryPdf(lib,order,execution,proof){
+ if(archived||!order||order.order_number!==pilot||order.quote_number!==quoteNumber||
+    order.transport_status!=="CONFIRMED"||!validateExecution(execution)||!validateProof(proof,execution)){
+  throw new Error("PDF_PROOF");
+ }
+ const {PDFDocument,StandardFonts,rgb}=lib;
+ const doc=await PDFDocument.create();
+ doc.setTitle("TEST Afleverbon "+order.order_number);
+ doc.setAuthor("De Vechtse Koeriers");
+ doc.setSubject("Gesimuleerde transportaflevering - geen echt afleverdocument");
+ doc.setCreator("DVK Chauffeursportaal (test)");
+ const regular=await doc.embedFont(StandardFonts.Helvetica);
+ const bold=await doc.embedFont(StandardFonts.HelveticaBold);
+ const chars=new Set(regular.getCharacterSet());
+ const navy=rgb(.09,.17,.26),muted=rgb(.30,.37,.45),light=rgb(.95,.97,.98),
+       line=rgb(.84,.88,.92),white=rgb(1,1,1),green=rgb(.10,.40,.22),amber=rgb(.55,.28,.05),
+       yellow=rgb(1,.95,.79);
+ const W=595.28,H=841.89,M=42,C=W-M*2,END=778;
+ let page,y;
+ function clean(v){
+  const str=value(v).normalize("NFC").replace(/\r\n?/g,"\n").replace(/\t/g,"    ");
+  if([...str].some(c=>c!=="\n"&&!chars.has(c.codePointAt(0))))throw new Error("PDF_TEXT");
+  return str;
+ }
+ function text(v,x,top,size=11,font=regular,color=navy){
+  page.drawText(clean(v),{x,y:H-top-size,size,font,color});
+ }
+ function right(v,x,top,size=10,font=regular,color=navy){
+  const str=clean(v);
+  text(str,x-font.widthOfTextAtSize(str,size),top,size,font,color);
+ }
+ function rect(x,top,width,height,fill,border){
+  page.drawRectangle({x,y:H-top-height,width,height,color:fill,
+   ...(border?{borderColor:border,borderWidth:.8}:{})});
+ }
+ function rule(top){page.drawLine({start:{x:M,y:H-top},end:{x:W-M,y:H-top},color:line,thickness:.8})}
+ function wrap(v,font,size,width){
+  const out=[];
+  for(const para of clean(v).split("\n")){
+   const tokens=para.match(/\S+| +/g)||[""];
+   let row="";
+   for(let token of tokens){
+    if(font.widthOfTextAtSize(row+token,size)<=width){row+=token;continue}
+    if(row.trim())out.push(row.trimEnd());
+    row="";
+    token=token.trimStart();
+    for(const c of token){
+     if(font.widthOfTextAtSize(row+c,size)>width&&row){out.push(row);row=""}
+     row+=c;
+    }
+   }
+   out.push(row.trimEnd());
+  }
+  return out.length?out:[""];
+ }
+ function newPage(title,sub){
+  page=doc.addPage([W,H]);
+  rect(0,0,W,89,navy);
+  text("DVK",M,20,29,bold,white);
+  text("DE VECHTSE KOERIERS",M,55,10,bold,white);
+  rect(W-M-105,28,105,27,yellow);
+  text("TESTMODUS",W-M-91,35,12,bold,amber);
+  text(title,M,110,24,bold);
+  text(sub,M,144,11,regular,muted);
+  y=166;
+ }
+ function continuation(){newPage("Afleverbon (vervolg)",order.order_number)}
+ function ensure(height){if(y+height>END)continuation()}
+ function section(title){
+  ensure(52);rule(y);y+=10;
+  text(title,M,y,13,bold);y+=20;
+ }
+ function row(items){
+  const gap=22,col=(C-gap*(items.length-1))/items.length;
+  const fields=items.map(([label,val])=>({label,lines:wrap(val,regular,11,col-4)}));
+  let offset=0,max=Math.max(...fields.map(f=>f.lines.length));
+  while(offset<max){
+   ensure(38);
+   const capacity=Math.max(1,Math.floor((END-y-21)/14));
+   const take=Math.min(max-offset,capacity);
+   for(let i=0;i<fields.length;i++){
+    const f=fields[i],x=M+i*(col+gap);
+    if(offset>=f.lines.length)continue;
+    text(f.label+(offset?" (vervolg)":""),x,y,9,bold,muted);
+    f.lines.slice(offset,offset+take).forEach((l,j)=>text(l,x,y+13+j*14,11));
+   }
+   y+=13+take*14+7;offset+=take;
+   if(offset<max)continuation();
+  }
+ }
+ function imageFit(img,x,top,width,height){
+  if(!img.width||!img.height)throw new Error("PDF_IMAGE");
+  const scale=Math.min(width/img.width,height/img.height);
+  const w=img.width*scale,h=img.height*scale;
+  page.drawImage(img,{x:x+(width-w)/2,y:H-top-(height+h)/2,width:w,height:h});
+ }
+ const signature=await doc.embedPng(proof.signature_base64);
+ if(signature.width>2048||signature.height>2048)throw new Error("PDF_IMAGE");
+ const photos=[];
+ for(const p of proof.photos){
+  const photo=await doc.embedJpg(p.image_base64);
+  if(!photo.width||!photo.height||photo.width>1280||photo.height>1280)throw new Error("PDF_IMAGE");
+  photos.push(photo);
+ }
+
+ newPage("Afleverbon (test)",order.order_number+"  |  Offerte "+order.quote_number);
+ rect(M,y,C,43,light,line);
+ text("Afgeleverd (test)",M+12,y+7,13,bold,green);
+ text(eventDate(proof.delivered_at)+" (Europe/Amsterdam)",M+12,y+25,10,regular,muted);
+ y+=52;
+ section("Transportgegevens");
+ row([["Klant",order.customer_name],["Gepland",formatDate(order.scheduled_at)]]);
+ row([["Type zending",order.shipment_type],["Aantal colli",order.colli_count]]);
+ row([["Gewicht",order.weight_kg==null?"-":value(order.weight_kg)+" kg"],["Afmetingen",order.dimensions]]);
+ if(order.scheduled_end_at)row([["Geplande eindtijd",formatDate(order.scheduled_end_at)]]);
+ section("Transportadressen");
+ row([["Ophalen",order.pickup_address]]);
+ const addresses=extras(order.extra_addresses);
+ addresses.forEach((address,i)=>row([["Extra adres "+(i+1),address]]));
+ row([["Bezorgen",order.delivery_address]]);
+ section("Afleverbewijs");
+ row([["Testontvanger",proof.receiver_name],["Afleverfoto's",proof.photo_count+" van maximaal 2"]]);
+ row([["Opmerking",proof.note||"Geen opmerking"]]);
+ ensure(110);
+ text("Testhandtekening",M,y,9,bold,muted);y+=14;
+ rect(M,y,C,83,white,line);
+ imageFit(signature,M+8,y+5,C-16,73);
+ y+=96;
+ if(order.special_instructions)row([["Bijzonderheden",order.special_instructions]]);
+
+ if(photos.length){
+  newPage("Afleverfoto's (test)",order.order_number+"  |  "+eventDate(proof.delivered_at));
+  const boxHeight=photos.length===1?555:270;
+  for(let i=0;i<photos.length;i++){
+   text("Afleverfoto "+(i+1)+" van "+photos.length,M,y,12,bold);
+   y+=21;
+   rect(M,y,C,boxHeight,light,line);
+   imageFit(photos[i],M+10,y+10,C-20,boxHeight-20);
+   y+=boxHeight+13;
+  }
+ }
+ const pages=doc.getPages();
+ for(let i=0;i<pages.length;i++){
+  page=pages[i];rule(789);
+  text("UITSLUITEND TEST - GEEN ECHTE AFLEVERING",M,799,9,bold,amber);
+  right((i+1)+" / "+pages.length,W-M,799,9,regular,muted);
+  text("De Vechtse Koeriers  |  info@devechtsekoeriers.nl",M,814,9,regular,muted);
+ }
+ return await doc.save();
+}
+async function downloadDeliveryPdf(button,message){
+ if(archived||!userId||busy||button.disabled)return;
+ const owner=userId,request=sequence;
+ const active=()=>owner===userId&&request===sequence&&button.isConnected;
+ button.disabled=true;button.textContent="Afleverbon voorbereiden...";
+ message.textContent="Afleverbewijs wordt opnieuw gecontroleerd.";message.className="help";
+ try{
+  const {data:auth,error:authError}=await client.auth.getUser();
+  if(!active())return;
+  if(authError||auth?.user?.id!==owner)throw new Error("PDF_AUTH");
+  const [orders,exe,saved]=await Promise.all([
+   client.rpc("dvk_my_test_transport_orders_037"),
+   client.rpc("dvk_my_test_execution_037"),
+   client.rpc("dvk_my_test_delivery_proof_037")
+  ]);
+  if(!active())return;
+  if(orders.error||exe.error||saved.error||!Array.isArray(orders.data)||orders.data.length!==1||
+     !validateExecution(exe.data)||!validateProof(saved.data,exe.data))throw new Error("PDF_PROOF");
+  const lib=await loadPdfLibrary();
+  if(!active())return;
+  const bytes=await createDeliveryPdf(lib,orders.data[0],exe.data,saved.data);
+  if(!active())return;
+  const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+  const link=node("a");link.href=url;link.download="DVK-TR-2026-037-afleverbon-TEST.pdf";link.hidden=true;
+  document.body.appendChild(link);
+  try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+  message.textContent="De testafleverbon is gegenereerd. Controleer je downloads.";
+ }catch(err){
+  if(active()){
+   message.className="delivery-error";
+   message.textContent=err?.message==="PDF_LIBRARY"?"De PDF-module kon niet worden geladen. Probeer het opnieuw.":
+    err?.message==="PDF_TEXT"?"De afleverbon bevat teksttekens die het PDF-lettertype niet ondersteunt.":
+    "De testafleverbon kon niet worden gemaakt. Vernieuw de pagina en probeer opnieuw. De aflevering blijft opgeslagen.";
+  }
+ }finally{
+  if(active()){button.disabled=false;button.textContent="Download afleverbon (PDF)"}
+ }
+}
+
 function renderSavedProof(proof){
  const section=node("section",undefined,"saved-proof");
  section.appendChild(node("h3","Opgeslagen afleverbewijs (test)"));
@@ -241,7 +455,13 @@ function renderSavedProof(proof){
   }
   section.appendChild(grid);
  }else section.appendChild(node("p","Geen afleverfoto's toegevoegd.","help"));
- section.appendChild(node("p","De foto's zijn opgeslagen bij deze testaflevering. De afleverbon volgt in een volgende stap.","help"));
+ const pdfControls=node("div",undefined,"pdf-controls");
+ const pdfButton=node("button","Download afleverbon (PDF)","button primary");
+ pdfButton.type="button";pdfButton.id="downloadTestDeliveryPdf";
+ const pdfMessage=node("p","De testafleverbon bevat de opgeslagen handtekening en eventuele afleverfoto's.","help");
+ pdfMessage.setAttribute("role","status");
+ pdfButton.addEventListener("click",()=>downloadDeliveryPdf(pdfButton,pdfMessage));
+ pdfControls.append(pdfButton,pdfMessage);section.appendChild(pdfControls);
  return section;
 }
 function renderExecution(e,proof){
@@ -527,7 +747,7 @@ for(const a of extras(o.extra_addresses))stop(route,i++,"Extra adres",a);
 stop(route,i,"Bezorgen",o.delivery_address);
 const details=node("div");
 field(details,"Bijzonderheden",o.special_instructions);
-const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. Echte ritten, GPS-controle en automatische afleverdocumenten zijn nog niet gekoppeld. De afleverfoto’s blijven afgeschermd; deze opdracht heeft nog geen eigen openbare testtrackingcode.","help");
+const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. Echte ritten, GPS-controle en automatische verzending van afleverdocumenten zijn nog niet gekoppeld. De afleverfoto’s blijven afgeschermd; deze opdracht heeft nog geen eigen openbare testtrackingcode.","help");
 card.append(header,renderExecution(e,proof),grid,route,details,renderHistory(e),help);return card;
 }
 function clear(){
