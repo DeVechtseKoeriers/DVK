@@ -47,6 +47,11 @@ tr:last-child td{border-bottom:0}
 .pdf-access .button{margin-top:7px;padding:8px 10px;text-align:left;white-space:normal}
 .pdf-access .muted{margin-top:5px}
 .pdf-error{color:#991b1b;font-size:12px;line-height:1.45;margin-top:5px}
+.mail-access{margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0;min-width:145px}
+.mail-title{font-size:12px;font-weight:bold;margin-bottom:6px}
+.mail-access .button{margin-top:7px;padding:8px 10px;text-align:left;white-space:normal}
+.mail-access .muted,.mail-warning{margin-top:5px}
+.mail-warning{color:#92400e;font-size:12px;line-height:1.45}
 dialog{border:1px solid #e2e8f0;border-radius:9px;padding:24px;width:min(470px,calc(100% - 32px));color:#172b42}
 dialog::backdrop{background:rgba(15,23,42,.5)}
 dialog h2{margin-bottom:12px}
@@ -90,7 +95,7 @@ dialog .actions{justify-content:flex-end;margin-top:18px}
 <div id="tableWrap" class="table-scroll" tabindex="0" role="region" aria-label="Overzicht transportopdrachten" hidden>
 <table><thead><tr><th>Opdracht / offerte</th><th>Planning</th><th>Klant</th><th>Route</th><th>Betaling</th><th>Transportstatus</th><th>Chauffeur</th></tr></thead><tbody id="rows"></tbody></table>
 </div>
-<p class="help">Alleen bij bevestigde testopdracht DVK-TR-2026-037 kan nu een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens. De opgeslagen testafleverbon is uitsluitend bij opdracht 037 beschikbaar voor een beheerder.</p>
+<p class="help">Alleen bij bevestigde testopdracht DVK-TR-2026-037 kan nu een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens. De opgeslagen testafleverbon en de eenmalige, handmatige testmail naar het eigen DVK-mailadres zijn uitsluitend bij opdracht 037 beschikbaar voor een beheerder.</p>
 </div>
 <dialog id="assignDialog" aria-labelledby="assignTitle">
 <h2 id="assignTitle">Testchauffeur toewijzen</h2>
@@ -347,6 +352,181 @@ function renderPdfAccess(cell,o){
  }
  cell.appendChild(box);
 }
+// Manual pilot email; only the backend may claim and submit the stored PDF.
+// Opening or refreshing this page never sends mail.
+const MAIL_FUNCTION="dvk-send-test-delivery-email";
+const MAIL_RECIPIENT="info@devechtsekoeriers.nl";
+const MAIL_PDF_SIZE=335463;
+const MAIL_PDF_SHA="73f5ad792bb96d673482ad8df63830af3770f8c200d4425de459226cb4d85aef";
+let mailTask=null,mailState={kind:"idle",info:null,message:""},mailSendAttempted=false;
+function resetMailState(){
+ if(mailTask){mailTask.controller.abort();mailTask=null}
+ mailState={kind:"idle",info:null,message:""};
+}
+function isMailInfo(d){
+ return !!d&&d.success===true&&d.mode==="TEST"&&d.order_number===PDF_ORDER&&
+  d.recipient_email===MAIL_RECIPIENT&&d.file_name===PDF_NAME&&d.pdf_size===MAIL_PDF_SIZE&&
+  typeof d.resend_configured==="boolean"&&["READY","SENDING","SENT","UNCERTAIN"].includes(d.status)&&
+  (d.status==="SENT"?typeof d.resend_email_id==="string"&&d.resend_email_id.trim().length>0&&!!validDate(d.sent_at):
+   d.sent_at===null&&d.resend_email_id===null);
+}
+function mailPdfReady(){
+ return ["available","downloaded"].includes(pdfState.kind)&&isPdfInfo(pdfState.info)&&
+  pdfState.info.file_size===MAIL_PDF_SIZE&&pdfState.info.sha256===MAIL_PDF_SHA;
+}
+function canSendTestMail(){
+ return allowed&&!!adminId&&loaded&&!busy&&!assignmentBusy&&!mailTask&&!mailSendAttempted&&!!getPdfOrder()&&
+  mailState.kind==="status"&&isMailInfo(mailState.info)&&mailState.info.status==="READY"&&
+  mailState.info.resend_configured===true&&mailPdfReady();
+}
+const mailErrors={
+ LOGIN_REQUIRED:"Log opnieuw in als beheerder.",
+ ADMIN_REQUIRED:"De server geeft alleen beheerders toegang.",
+ NO_AUTHORIZED_TEST_ORDER:"De testopdracht voldoet niet aan de voorwaarden.",
+ ORDER_READ_FAILED:"De server kon de testopdracht niet controleren.",
+ CONFIGURATION_MISSING:"De beheerfunctie is nog niet volledig ingesteld.",
+ REGISTRY_UNAVAILABLE:"Het mailregister kon niet worden gecontroleerd.",
+ RESEND_CONFIG_MISSING:"De mailconfiguratie ontbreekt.",
+ UNEXPECTED_BUCKET_CONFIGURATION:"De privé-opslag moet worden gecontroleerd.",
+ STORED_PDF_UNAVAILABLE:"De opgeslagen afleverbon is niet beschikbaar.",
+ PDF_SIZE_MISMATCH:"De grootte van de opgeslagen PDF wijkt af.",
+ INVALID_STORED_PDF:"De opgeslagen PDF is ongeldig.",
+ PDF_HASH_MISMATCH:"De opgeslagen PDF wijkt af van het gecontroleerde bestand.",
+ ORIGIN_NOT_ALLOWED:"Deze website mag de mailfunctie niet aanroepen.",
+ CLAIM_NOT_CONFIRMED_DO_NOT_RESEND:"Verzendregistratie niet bevestigd. Niet opnieuw versturen.",
+ ALREADY_CLAIMED_DO_NOT_RESEND:"Er bestaat al een verzendpoging. Niet opnieuw versturen.",
+ INVALID_CLAIM_DO_NOT_RESEND:"Verzendregistratie ongeldig. Niet opnieuw versturen.",
+ RESULT_NOT_CONFIRMED_DO_NOT_RESEND:"Verzendresultaat niet bevestigd. Niet opnieuw versturen.",
+ PROVIDER_ACCEPTANCE_UNCERTAIN_DO_NOT_RESEND:"Acceptatie door Resend onzeker. Niet opnieuw versturen.",
+ TEST_EMAIL_ERROR_CHECK_STATUS_DO_NOT_RESEND:"Verzendresultaat onzeker. Controleer de status."
+};
+async function mailErrorText(error){
+ const res=error?.context;
+ try{
+  if(typeof res?.json==="function"){
+   const d=await res.json();
+   if(d?.mode==="TEST"&&typeof d.code==="string"&&Object.prototype.hasOwnProperty.call(mailErrors,d.code))
+    return mailErrors[d.code];
+  }
+ }catch{}
+ const status=res?.status;
+ if(status===401)return "Log opnieuw in als beheerder (HTTP 401).";
+ if(status===403)return "Toegang geweigerd (HTTP 403).";
+ if(status===404)return "De mailfunctie is niet gevonden (HTTP 404).";
+ return Number.isInteger(status)&&status>=400&&status<=599?"De mailfunctie gaf HTTP "+status+".":"Controleer de verbinding.";
+}
+async function runMailAction(action){
+ if(!allowed||!adminId||!loaded||busy||mailTask||!getPdfOrder()||!["status","send"].includes(action))return;
+ if(action==="send"){
+  if(!canSendTestMail())return;
+  if(!window.confirm("Eenmalig de opgeslagen TEST-afleverbon van "+PDF_ORDER+" als echte testmail versturen naar "+MAIL_RECIPIENT+"? Er wordt geen klant aangeschreven."))return;
+  if(!canSendTestMail())return;
+  mailSendAttempted=true;
+ }
+ const owner=adminId,request=sequence,orderId=getPdfOrder().id,controller=new AbortController(),task={controller,action};
+ mailTask=task;
+ const active=()=>allowed&&adminId===owner&&request===sequence&&mailTask===task&&getPdfOrder()?.id===orderId;
+ const checkActive=()=>{if(!active()||controller.signal.aborted)throw new Error("MAIL_CANCELLED")};
+ mailState={kind:action==="send"?"sending":"checking",info:null,message:""};
+ if(action==="send")el("refresh").disabled=true;
+ render();
+ let timer;
+ try{
+  const process=async()=>{
+   const {data:sessionData,error:sessionError}=await client.auth.getSession();
+   checkActive();
+   const session=sessionData?.session;
+   if(sessionError||session?.user?.id!==owner||!session.access_token)throw new Error("MAIL_AUTH");
+   const token=session.access_token;
+   const {data:auth,error:authError}=await client.auth.getUser(token);
+   checkActive();
+   if(authError||auth?.user?.id!==owner||auth.user.app_metadata?.dvk_role!=="ADMIN")throw new Error("MAIL_AUTH");
+   const invoke=async requestedAction=>{
+    checkActive();
+    const result=await client.functions.invoke(MAIL_FUNCTION,{
+     method:"POST",headers:{"Authorization":"Bearer "+token},
+     body:{order_number:PDF_ORDER,action:requestedAction},signal:controller.signal
+    });
+    checkActive();
+    return result;
+   };
+   let sendMessage="";
+   if(action==="send"){
+    try{
+     const result=await invoke("send");
+     if(result.error)sendMessage=await mailErrorText(result.error);
+     // A send response is not proof of persistence. Read the registry below.
+    }catch{sendMessage="De verzendaanroep kon niet worden bevestigd."}
+    checkActive();
+   }
+   const result=await invoke("status");
+   if(result.error)return {failure:await mailErrorText(result.error)};
+   if(!isMailInfo(result.data))return {failure:"De statuscontrole gaf geen geldig mailregister."};
+   return {data:result.data,sendMessage};
+  };
+  const result=await Promise.race([
+   process(),
+   new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error("MAIL_TIMEOUT"))},60000)})
+  ]);
+  if(!active())return;
+  if(result.failure){
+   mailState={kind:"error",info:null,message:result.failure};return;
+  }
+  mailState={kind:"status",info:result.data,message:result.data.status==="READY"&&mailSendAttempted?result.sendMessage||"Verzendpoging niet bevestigd.":""};
+ }catch(err){
+  if(active())mailState={kind:"error",info:null,message:err?.message==="MAIL_AUTH"?"Log opnieuw in als beheerder.":
+   err?.message==="MAIL_TIMEOUT"?"Geen antwoord binnen 60 seconden.":"De mailstatus kon niet worden gecontroleerd."};
+ }finally{
+  clearTimeout(timer);
+  if(active()){mailTask=null;el("refresh").disabled=busy||assignmentBusy;render()}
+  else if(mailTask===task)mailTask=null;
+ }
+}
+function renderMailAccess(cell,o){
+ if(o.order_number!==PDF_ORDER||getPdfOrder()?.id!==o.id)return;
+ const box=node("div",undefined,"mail-access");box.setAttribute("aria-live","polite");
+ box.appendChild(node("div","Afleverbonmail (test)","mail-title"));
+ const state=mailState,d=state.info;
+ if(state.kind==="checking"||state.kind==="sending"){
+  addLine(box,state.kind==="sending"?"Testmail wordt verwerkt en gecontroleerd…":"Mailstatus controleren…","muted");
+ }else{
+  if(state.kind==="status"&&isMailInfo(d)){
+   if(d.status==="SENT"){
+    box.appendChild(badge("Testmail geaccepteerd door Resend","green"));
+    addLine(box,"Aan: "+MAIL_RECIPIENT,"muted");
+    addLine(box,formatDate(d.sent_at),"muted");
+    addLine(box,"Controleer je inbox. Opnieuw versturen is geblokkeerd.","muted");
+   }else if(d.status==="READY"){
+    box.appendChild(badge(mailSendAttempted?"Controle vereist":d.resend_configured?"Gereed voor testmail":"Mailconfiguratie ontbreekt",mailSendAttempted||!d.resend_configured?"amber":"blue"));
+    addLine(box,"Aan: "+MAIL_RECIPIENT,"muted");
+    addLine(box,"Bijlage: opgeslagen testafleverbon (PDF)","muted");
+    if(mailSendAttempted){
+     if(state.message)addLine(box,state.message,"mail-warning");
+     addLine(box,"Geen tweede verzending in deze sessie. Controleer Supabase en Resend voordat je iets opnieuw probeert.","mail-warning");
+    }else if(!d.resend_configured){
+     addLine(box,"Controleer de Resend-configuratie.","mail-warning");
+    }else if(!mailPdfReady()){
+     addLine(box,"Wacht op de controle van de originele testafleverbon.","muted");
+    }else{
+     const send=node("button","Verstuur testmail met afleverbon","button primary");
+     send.type="button";send.id="adminSendTestDeliveryEmail";send.disabled=!canSendTestMail();
+     send.addEventListener("click",()=>void runMailAction("send"));box.appendChild(send);
+    }
+   }else{
+    box.appendChild(badge(d.status==="SENDING"?"Verzendpoging geregistreerd":"Verzendresultaat onzeker","amber"));
+    addLine(box,"Niet opnieuw versturen. Controleer de mailstatus en eventueel Resend.","mail-warning");
+   }
+  }else if(state.kind==="error"){
+   addLine(box,state.message,"pdf-error");
+   if(mailSendAttempted)addLine(box,"Verzendresultaat niet bevestigd. Niet opnieuw versturen.","mail-warning");
+  }
+  const check=node("button","Controleer mailstatus","button");
+  check.type="button";check.id="adminCheckTestDeliveryEmail";check.disabled=!!mailTask;
+  check.addEventListener("click",()=>void runMailAction("status"));box.appendChild(check);
+ }
+ cell.appendChild(box);
+}
+
 function render(){
 if(!allowed)return;
 const body=el("rows");body.replaceChildren();
@@ -380,6 +560,7 @@ const payment=node("td");const [label,color]=paymentInfo(o);payment.appendChild(
 if(q?.total_incl_vat!==null&&q?.total_incl_vat!==undefined&&q.total_incl_vat!==""&&Number.isFinite(Number(q.total_incl_vat)))addLine(payment,new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"}).format(Number(q.total_incl_vat)),"muted count");
 const transport=node("td");transport.appendChild(badge(orderLabels[o.status]||"Onbekende status",["CONFIRMED","DELIVERED"].includes(o.status)?"green":o.status==="CANCELLED"?"red":o.status==="PLANNED"?"blue":"amber"));
 renderPdfAccess(transport,o);
+renderMailAccess(transport,o);
 const driver=node("td");
 const assigned=drivers.find(d=>d.user_id===o.driver_id);
 if(o.driver_id){driver.appendChild(badge(assigned?.display_name?assigned.display_name+" (test)":"Toegewezen (test)","green"));}
@@ -393,15 +574,15 @@ tr.append(ref,plan,customer,route,payment,transport,driver);body.appendChild(tr)
 }
 }
 function endAccess(){
-allowed=false;loaded=false;busy=false;orders=[];drivers=[];driversReady=false;assignmentBusy=false;assignmentLocked=true;pendingOrderId=null;adminId=null;sequence++;resetPdfState();revokePdfUrls();
+allowed=false;loaded=false;busy=false;orders=[];drivers=[];driversReady=false;assignmentBusy=false;assignmentLocked=true;pendingOrderId=null;adminId=null;sequence++;resetPdfState();resetMailState();revokePdfUrls();
 if(el("assignDialog").open)el("assignDialog").close();
 el("rows").replaceChildren();el("page").hidden=true;el("sessionNotice").hidden=false;
 el("sessionNotice").textContent="Geen toegang. Log opnieuw in als beheerder.";
 window.location.replace("/DVK/portal/login.html");
 }
 async function loadOrders(){
-if(!allowed||busy)return;
-busy=true;const request=++sequence;resetPdfState();orders=[];drivers=[];driversReady=false;loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
+if(!allowed||busy||mailTask?.action==="send")return;
+busy=true;const request=++sequence;resetPdfState();resetMailState();orders=[];drivers=[];driversReady=false;loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
 try{
 const collected=[];const pageSize=200,limit=2000;
 for(let from=0;from<=limit;from+=pageSize){
@@ -424,7 +605,7 @@ truncated=collected.length>limit;orders=collected.slice(0,limit);loaded=true;
 if(allowed&&request===sequence){orders=[];loaded=false;render();notice("De planning kon niet worden opgehaald. Controleer je verbinding en toegangsrechten en klik op Vernieuwen.",true);}
 }finally{if(allowed&&request===sequence){
  busy=false;el("refresh").disabled=assignmentBusy;
- if(loaded){render();if(getPdfOrder())void runPdfAction("status")}
+ if(loaded){render();if(getPdfOrder()){void runPdfAction("status");void runMailAction("status")}}
 }}
 }
 el("search").addEventListener("input",render);
@@ -447,7 +628,7 @@ await loadOrders();
 }catch{el("sessionNotice").className="notice error";el("sessionNotice").textContent="Het portaal kon niet worden geladen. Vernieuw de pagina."}
 }
 window.addEventListener("pagehide",()=>{
- allowed=false;loaded=false;busy=false;adminId=null;sequence++;resetPdfState();revokePdfUrls();
+ allowed=false;loaded=false;busy=false;adminId=null;sequence++;resetPdfState();resetMailState();revokePdfUrls();
  orders=[];drivers=[];el("rows").replaceChildren();el("page").hidden=true;
 });
 window.addEventListener("pageshow",event=>{if(event.persisted)window.location.reload()});
