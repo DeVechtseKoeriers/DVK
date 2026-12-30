@@ -83,6 +83,10 @@ h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
 @media(max-width:540px){.photo-grid{grid-template-columns:1fr}}
 .pdf-controls{margin-top:16px;padding-top:14px;border-top:1px solid #d6e0ea}
 .pdf-controls .help,.pdf-controls .delivery-error{margin-top:10px}
+.storage-panel{margin-bottom:16px;padding:14px;border:1px solid #d6e0ea;border-radius:8px;background:#fff}
+.storage-panel .notice{margin:8px 0 0;padding:10px 12px;overflow-wrap:anywhere}
+.storage-panel .button{margin-top:10px}
+.storage-panel .help{margin:8px 0 0}
 @media(max-width:540px){.pdf-controls .button{width:100%}}
 </style>
 </head>
@@ -112,6 +116,7 @@ const el=id=>document.getElementById(id);
 const client=window.supabaseClient;
 const zone="Europe/Amsterdam";
 let userId=null,busy=false,sequence=0;
+let storageAttempt=null;
 const archived=new URLSearchParams(location.search).get("test")==="036";
 const pilot=archived?"DVK-TR-2026-036":"DVK-TR-2026-037";
 const quoteNumber=archived?"DVK-2026-036":"DVK-2026-037";
@@ -432,7 +437,118 @@ async function downloadDeliveryPdf(button,message){
  }
 }
 
-function renderSavedProof(proof){
+// TEST 037: only the authenticated Edge Function may create the private PDF.
+// No service-role key, storage URL, signature or photo data is sent from here.
+const STORAGE_FN="dvk-generate-test-delivery-pdf";
+const STORAGE_FILE="DVK-TR-2026-037-afleverbon-TEST-v1.pdf";
+function validStorageResult(d,photoCount){
+ return !!d&&d.success===true&&d.mode==="TEST"&&d.order_number==="DVK-TR-2026-037"&&
+  d.stored===true&&typeof d.already_stored==="boolean"&&d.file_name===STORAGE_FILE&&
+  Number.isInteger(d.file_size)&&d.file_size>100&&d.file_size<=5242880&&
+  typeof d.sha256==="string"&&/^[a-f0-9]{64}$/.test(d.sha256)&&d.photo_count===photoCount;
+}
+const storageErrors={
+ LOGIN_REQUIRED:"Log opnieuw in bij het chauffeursportaal.",
+ NO_AUTHORIZED_DELIVERED_TEST_ORDER:"Het afleverbewijs is niet beschikbaar voor deze testchauffeur.",
+ UNEXPECTED_BUCKET_CONFIGURATION:"De instellingen van de privé-opslag moeten worden gecontroleerd.",
+ CONFIGURATION_MISSING:"De serverfunctie is nog niet volledig ingesteld.",
+ PDF_GENERATION_FAILED:"De server kon de PDF niet genereren.",
+ PDF_SIZE_OR_FORMAT:"De PDF voldoet niet aan de bestandsvereisten.",
+ STORAGE_NOT_VERIFIED:"De opslag kon nog niet worden gecontroleerd.",
+ EXISTING_FILE_CONFLICT:"Het bestaande bestand wijkt af. Er is niets overschreven.",
+ TEST_PDF_PROCESSING_FAILED:"De server kon de testafleverbon niet verwerken.",
+ ORIGIN_NOT_ALLOWED:"Deze website mag de testfunctie niet aanroepen.",
+ ONLY_TEST_037:"De functie accepteert uitsluitend testopdracht 037.",
+ INVALID_REQUEST:"Het verzoek kon niet worden verwerkt."
+};
+async function storageErrorText(error){
+ const res=error?.context;
+ const status=Number.isInteger(res?.status)&&res.status>=400&&res.status<=599?res.status:null;
+ let code=null;
+ try{
+  if(typeof res?.json==="function"){
+   const d=await res.json();
+   if(d?.mode==="TEST"&&typeof d.code==="string"&&
+      Object.prototype.hasOwnProperty.call(storageErrors,d.code))code=d.code;
+  }
+ }catch{}
+ if(code)return storageErrors[code]+" ("+code+")";
+ if(status===401)return "De aanmelding is niet geaccepteerd (HTTP 401). Log eventueel opnieuw in.";
+ if(status===404)return "De serverfunctie is niet gevonden (HTTP 404). Controleer de functienaam.";
+ return status?"De serverfunctie gaf HTTP "+status+".":"Controleer de verbinding en probeer opnieuw.";
+}
+function cancelStorageAttempt(){
+ if(storageAttempt){storageAttempt.controller.abort();storageAttempt=null}
+}
+async function storeDeliveryPdf(proof,execution,button,message){
+ if(archived||pilot!=="DVK-TR-2026-037"||!userId||busy||storageAttempt||
+    !validateExecution(execution)||!validateProof(proof,execution)||
+    !button.isConnected||!message.isConnected)return;
+ const owner=userId,request=sequence,controller=new AbortController();
+ const attempt={controller};
+ storageAttempt=attempt;
+ const active=()=>owner===userId&&request===sequence&&storageAttempt===attempt&&button.isConnected&&message.isConnected;
+ el("refresh").disabled=true;
+ button.hidden=true;button.disabled=true;
+ message.className="notice";
+ message.textContent="Afleverbon wordt op de server gegenereerd en gecontroleerd…";
+ let timer;
+ try{
+  const process=async()=>{
+   const {data:sessionData,error:sessionError}=await client.auth.getSession();
+   const session=sessionData?.session;
+   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
+   if(sessionError||session?.user?.id!==owner||!session.access_token)throw new Error("STORAGE_AUTH");
+   const token=session.access_token;
+   const {data:auth,error:authError}=await client.auth.getUser(token);
+   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
+   if(authError||auth?.user?.id!==owner)throw new Error("STORAGE_AUTH");
+   const result=await client.functions.invoke(STORAGE_FN,{
+    method:"POST",
+    headers:{"Authorization":"Bearer "+token},
+    body:{order_number:"DVK-TR-2026-037"},
+    signal:controller.signal
+   });
+   if(result.error)return {failure:await storageErrorText(result.error)};
+   return {data:result.data};
+  };
+  const result=await Promise.race([
+   process(),
+   new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error("STORAGE_TIMEOUT"))},60000)})
+  ]);
+  if(!active())return;
+  if(result.failure){
+   message.className="notice error";
+   message.textContent="PDF-opslag niet bevestigd. "+result.failure+" De testaflevering blijft opgeslagen.";
+   button.hidden=false;
+   return;
+  }
+  if(!validStorageResult(result.data,proof.photo_count))throw new Error("STORAGE_RESPONSE");
+  message.className="notice success";
+  message.textContent=result.data.already_stored?
+   "Afleverbon was al veilig opgeslagen en is opnieuw gecontroleerd.":
+   "Afleverbon automatisch opgeslagen en gecontroleerd in Supabase.";
+  const detail=node("p",STORAGE_FILE+" · "+Math.ceil(result.data.file_size/1024)+" KiB","help");
+  message.appendChild(detail);
+ }catch(err){
+  if(active()){
+   message.className="notice error";
+   const why=err?.message==="STORAGE_AUTH"?"Log opnieuw in.":
+    err?.message==="STORAGE_TIMEOUT"?"De server reageerde niet binnen 60 seconden. Het bestand kan al zijn opgeslagen.":
+    err?.message==="STORAGE_RESPONSE"?"De serverbevestiging was onvolledig.":"Controleer de verbinding.";
+   message.textContent="PDF-opslag niet bevestigd. "+why+" De testaflevering blijft opgeslagen.";
+   button.hidden=false;
+  }
+ }finally{
+  clearTimeout(timer);
+  if(active()){
+   button.disabled=false;el("refresh").disabled=false;
+  }
+  if(storageAttempt===attempt)storageAttempt=null;
+ }
+}
+
+function renderSavedProof(proof,execution){
  const section=node("section",undefined,"saved-proof");
  section.appendChild(node("h3","Opgeslagen afleverbewijs (test)"));
  if(!proof){
@@ -456,9 +572,18 @@ function renderSavedProof(proof){
   section.appendChild(grid);
  }else section.appendChild(node("p","Geen afleverfoto's toegevoegd.","help"));
  const pdfControls=node("div",undefined,"pdf-controls");
+ const storagePanel=node("div",undefined,"storage-panel");
+ storagePanel.appendChild(node("h3","Automatische PDF-opslag (test)"));
+ const storageMessage=node("div","PDF-opslag wordt voorbereid…","notice");
+ storageMessage.id="testStorageMessage";storageMessage.setAttribute("role","status");
+ const retry=node("button","PDF-opslag opnieuw proberen","button");
+ retry.type="button";retry.id="retryTestPdfStorage";retry.hidden=true;retry.disabled=true;
+ retry.addEventListener("click",()=>storeDeliveryPdf(proof,execution,retry,storageMessage));
+ storagePanel.append(storageMessage,retry);
+ pdfControls.appendChild(storagePanel);
  const pdfButton=node("button","Download afleverbon (PDF)","button primary");
  pdfButton.type="button";pdfButton.id="downloadTestDeliveryPdf";
- const pdfMessage=node("p","De testafleverbon bevat de opgeslagen handtekening en eventuele afleverfoto's.","help");
+ const pdfMessage=node("p","Download desgewenst ook een lokaal gegenereerde testafleverbon met handtekening en eventuele afleverfoto’s.","help");
  pdfMessage.setAttribute("role","status");
  pdfButton.addEventListener("click",()=>downloadDeliveryPdf(pdfButton,pdfMessage));
  pdfControls.append(pdfButton,pdfMessage);section.appendChild(pdfControls);
@@ -488,7 +613,7 @@ function renderExecution(e,proof){
   panel.appendChild(renderDeliveryForm(e));
  }else if(e.event_no===10){
   panel.appendChild(node("p","De testaflevering is geregistreerd op "+eventDate(e.history[9].recorded_at)+". Er is geen echte zending of aflevering bevestigd.","help"));
-  if(!archived)panel.appendChild(renderSavedProof(proof));
+  if(!archived)panel.appendChild(renderSavedProof(proof,e));
  }else if(archived){
   panel.appendChild(node("p","Deze eerdere testopdracht is alleen-lezen.","help"));
  }else{
@@ -754,15 +879,16 @@ function clear(){
 el("orders").replaceChildren();el("orders").hidden=true;
 }
 function endAccess(){
-userId=null;sequence++;busy=false;clear();el("refresh").disabled=true;
+userId=null;sequence++;busy=false;cancelStorageAttempt();clear();el("refresh").disabled=true;
 notice("Log in bij het chauffeursportaal om je testtransporten te bekijken.");
 window.location.replace("/DVK/driver/login.html");
 }
 async function loadOrders(action=null){
-if(!userId||busy)return;
+if(!userId||busy||storageAttempt)return;
 const request=++sequence,owner=userId;
 const active=()=>request===sequence&&owner===userId;
 busy=true;clear();el("refresh").disabled=true;notice("Jouw testtransporten worden opgehaald…");
+let autoStore=null;
 try{
  const {data,error}=await client.rpc("dvk_my_test_transport_orders"+rpcSuffix);
  if(!active())return;
@@ -787,6 +913,10 @@ try{
  if(!active())return;
  el("orders").appendChild(render(data[0],execution,proof));
  el("orders").hidden=false;
+ if(!archived&&execution?.event_no===10&&proof){
+  const button=el("retryTestPdfStorage"),message=el("testStorageMessage");
+  if(button&&message)autoStore={proof,execution,button,message};
+ }
  if(action){
   const registered=execution?.history[action.expectedNo-1]?.status===action.expectedStatus;
 
@@ -806,7 +936,10 @@ try{
 }catch(err){
  if(active()){clear();notice(action?"De actie kon niet worden bevestigd. Vernieuw de pagina voordat je opnieuw probeert.":"Je testtransporten konden niet worden opgehaald. Controleer of je als actieve testchauffeur bent geregistreerd of probeer opnieuw.",true)}
 }finally{
- if(active()){busy=false;el("refresh").disabled=false}
+ if(active()){
+  busy=false;el("refresh").disabled=false;
+  if(autoStore)void storeDeliveryPdf(autoStore.proof,autoStore.execution,autoStore.button,autoStore.message);
+ }
 }
 }
 async function advance(snapshot){
@@ -848,7 +981,7 @@ await loadOrders();
 }catch{clear();notice("Het chauffeursportaal kon niet worden geladen. Vernieuw de pagina.",true)}
 }
 window.addEventListener("pagehide",()=>{
- userId=null;sequence++;busy=false;clear();el("refresh").disabled=true;
+ userId=null;sequence++;busy=false;cancelStorageAttempt();clear();el("refresh").disabled=true;
 });
 window.addEventListener("pageshow",event=>{
  if(event.persisted)window.location.reload();
