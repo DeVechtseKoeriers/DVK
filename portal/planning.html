@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
 <title>Transportplanning | DVK Transport Management</title>
 <style>
 *{box-sizing:border-box}
@@ -41,6 +43,10 @@ tr:last-child td{border-bottom:0}
 .notice.error{background:#fee2e2;color:#991b1b}
 .count{margin-top:5px}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .assign-button{margin-top:7px;white-space:nowrap;padding:8px 10px}
+.pdf-access{margin-top:10px;padding-top:10px;border-top:1px solid #e2e8f0;min-width:145px}
+.pdf-access .button{margin-top:7px;padding:8px 10px;text-align:left;white-space:normal}
+.pdf-access .muted{margin-top:5px}
+.pdf-error{color:#991b1b;font-size:12px;line-height:1.45;margin-top:5px}
 dialog{border:1px solid #e2e8f0;border-radius:9px;padding:24px;width:min(470px,calc(100% - 32px));color:#172b42}
 dialog::backdrop{background:rgba(15,23,42,.5)}
 dialog h2{margin-bottom:12px}
@@ -84,7 +90,7 @@ dialog .actions{justify-content:flex-end;margin-top:18px}
 <div id="tableWrap" class="table-scroll" tabindex="0" role="region" aria-label="Overzicht transportopdrachten" hidden>
 <table><thead><tr><th>Opdracht / offerte</th><th>Planning</th><th>Klant</th><th>Route</th><th>Betaling</th><th>Transportstatus</th><th>Chauffeur</th></tr></thead><tbody id="rows"></tbody></table>
 </div>
-<p class="help">Alleen bij bevestigde testopdracht DVK-TR-2026-037 kan nu een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens.</p>
+<p class="help">Alleen bij bevestigde testopdracht DVK-TR-2026-037 kan nu een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens. De opgeslagen testafleverbon is uitsluitend bij opdracht 037 beschikbaar voor een beheerder.</p>
 </div>
 <dialog id="assignDialog" aria-labelledby="assignTitle">
 <h2 id="assignTitle">Testchauffeur toewijzen</h2>
@@ -105,9 +111,15 @@ const client=window.supabaseClient;
 const zone="Europe/Amsterdam";
 const orderLabels={READY_TO_PLAN:"Gereed voor planning",PLANNED:"Testtransport ingepland",CONFIRMED:"Testbevestiging geregistreerd",IN_PROGRESS:"Testtransport onderweg",DELIVERED:"Testtransport afgeleverd",CANCELLED:"Testtransport geannuleerd"};
 const payLabels={CREATING:"Wordt aangemaakt",OPEN:"Betaalverzoek open",PENDING:"In behandeling",AUTHORIZED:"Geautoriseerd",PAID:"Testbetaling geslaagd",FAILED:"Mislukt",CANCELED:"Geannuleerd",EXPIRED:"Verlopen",UNCERTAIN:"Controle vereist"};
-let orders=[],allowed=false,loaded=false,busy=false,truncated=false,sequence=0;
+let orders=[],allowed=false,loaded=false,busy=false,truncated=false,sequence=0,adminId=null;
+let pdfTask=null,pdfState={kind:"idle",info:null,message:""};
+const pdfUrls=new Set();
 let drivers=[],driversReady=false,assignmentBusy=false,assignmentLocked=false,pendingOrderId=null;
 const assignmentTestOrder="DVK-TR-2026-037";
+const PDF_ORDER="DVK-TR-2026-037";
+const PDF_NAME="DVK-TR-2026-037-afleverbon-TEST-v1.pdf";
+const PDF_FUNCTION="dvk-admin-test-delivery-pdf";
+const PDF_MAX=5242880;
 function val(v){return v===null||v===undefined||v===""?"—":String(v)}
 function related(v){return Array.isArray(v)?(v.length===1?v[0]:null):v||null}
 function validDate(v){if(!v)return null;const d=new Date(v);return Number.isFinite(d.getTime())?d:null}
@@ -176,6 +188,165 @@ assignmentNotice("Testchauffeur toegewezen: "+d.display_name+". Geen echte rit o
 assignmentNotice(acknowledged?"Toewijzing gemeld, maar niet bevestigd bij het opnieuw ophalen. Controleer de opgeslagen opdracht voordat je opnieuw probeert.":"Toewijzing niet bevestigd. Controleer de opgeslagen opdracht en Supabase voordat je opnieuw probeert. De knop blijft uitgeschakeld tot de pagina opnieuw is geladen.","error");
 }
 }
+// Administrative read-only PDF access, deliberately limited to pilot 037.
+// The server checks the current ADMIN role, the exact TEST order and the
+// private bucket. Never send a storage path, secret or PDF bytes to the server.
+function pdfEligible(o){
+ const q=related(o?.quote),p=related(o?.payment);
+ return !!o&&o.order_number===PDF_ORDER&&o.mode==="TEST"&&o.status==="CONFIRMED"&&
+  !!validDate(o.confirmed_at)&&!!validDate(o.scheduled_at)&&!!o.driver_id&&o.shipment_id===null&&
+  o.payment_method==="PREPAID"&&q&&q.id===o.quote_id&&q.quote_number==="DVK-2026-037"&&
+  q.status==="GEACCEPTEERD"&&q.approval_status==="APPROVED"&&q.payment_method==="PREPAID"&&
+  Number.isFinite(Number(q.total_incl_vat))&&Number(q.total_incl_vat)>0&&p&&p.id===o.payment_id&&
+  p.quote_id===o.quote_id&&p.mode==="TEST"&&p.status==="PAID"&&p.currency==="EUR"&&
+  !!validDate(p.paid_at)&&Number(p.amount)===Number(q.total_incl_vat);
+}
+function getPdfOrder(){
+ const rows=orders.filter(o=>o.order_number===PDF_ORDER);
+ return rows.length===1&&pdfEligible(rows[0])?rows[0]:null;
+}
+function isPdfInfo(d){
+ return !!d&&d.success===true&&d.mode==="TEST"&&d.order_number===PDF_ORDER&&
+  d.available===true&&d.file_name===PDF_NAME&&Number.isInteger(d.file_size)&&
+  d.file_size>100&&d.file_size<=PDF_MAX&&typeof d.sha256==="string"&&/^[a-f0-9]{64}$/.test(d.sha256);
+}
+function resetPdfState(){
+ if(pdfTask){pdfTask.controller.abort();pdfTask=null}
+ pdfState={kind:"idle",info:null,message:""};
+}
+function revokePdfUrls(){
+ for(const url of pdfUrls){URL.revokeObjectURL(url)}
+ pdfUrls.clear();
+}
+const pdfErrors={
+ ADMIN_REQUIRED:"De server geeft alleen beheerders toegang.",
+ LOGIN_REQUIRED:"Log opnieuw in bij het DVK-portaal.",
+ NO_AUTHORIZED_TEST_ORDER:"De testopdracht voldoet niet aan de voorwaarden.",
+ ORDER_READ_FAILED:"De server kon de testopdracht niet controleren.",
+ UNEXPECTED_BUCKET_CONFIGURATION:"De privé-opslag moet worden gecontroleerd.",
+ CONFIGURATION_MISSING:"De beheerfunctie is nog niet volledig ingesteld.",
+ STORED_PDF_UNAVAILABLE:"De opgeslagen afleverbon is nog niet beschikbaar.",
+ INVALID_STORED_PDF:"Het opgeslagen bestand is niet geldig als PDF.",
+ TEST_PDF_READ_FAILED:"De server kon het bestand niet lezen.",
+ ONLY_TEST_037:"De functie accepteert uitsluitend testopdracht 037.",
+ ORIGIN_NOT_ALLOWED:"Deze website mag de beheerfunctie niet aanroepen.",
+ INVALID_REQUEST:"Het verzoek kon niet worden verwerkt."
+};
+async function pdfErrorText(error){
+ const res=error?.context;
+ const status=Number.isInteger(res?.status)&&res.status>=400&&res.status<=599?res.status:null;
+ try{
+  if(typeof res?.json==="function"){
+   const d=await res.json();
+   if(d?.mode==="TEST"&&typeof d.code==="string"&&Object.prototype.hasOwnProperty.call(pdfErrors,d.code))
+    return pdfErrors[d.code]+" ("+d.code+")";
+  }
+ }catch{}
+ if(status===401)return "De aanmelding is niet geaccepteerd (HTTP 401). Log opnieuw in.";
+ if(status===403)return "Toegang geweigerd (HTTP 403).";
+ if(status===404)return "De beheerfunctie is niet gevonden (HTTP 404).";
+ return status?"De beheerfunctie gaf HTTP "+status+".":"Controleer de verbinding.";
+}
+async function pdfDigest(bytes){
+ const hash=await crypto.subtle.digest("SHA-256",bytes);
+ return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
+}
+async function runPdfAction(action){
+ if(!allowed||!adminId||!loaded||busy||pdfTask||!getPdfOrder()||!["status","download"].includes(action))return;
+ const info=pdfState.info;
+ if(action==="download"&&(!isPdfInfo(info)||!["available","downloaded"].includes(pdfState.kind)))return;
+ const owner=adminId,request=sequence,orderId=getPdfOrder().id,controller=new AbortController(),task={controller};
+ pdfTask=task;
+ const active=()=>allowed&&adminId===owner&&request===sequence&&pdfTask===task&&getPdfOrder()?.id===orderId;
+ pdfState={kind:action==="status"?"checking":"downloading",info:action==="download"?info:null,message:""};
+ render();
+ let timer;
+ try{
+  const process=async()=>{
+   const {data:sessionData,error:sessionError}=await client.auth.getSession();
+   const session=sessionData?.session;
+   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
+   if(sessionError||session?.user?.id!==owner||!session.access_token)throw new Error("PDF_AUTH");
+   const token=session.access_token;
+   const {data:auth,error:authError}=await client.auth.getUser(token);
+   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
+   if(authError||auth?.user?.id!==owner||auth.user.app_metadata?.dvk_role!=="ADMIN")throw new Error("PDF_AUTH");
+   const result=await client.functions.invoke(PDF_FUNCTION,{
+    method:"POST",headers:{"Authorization":"Bearer "+token},
+    body:{order_number:PDF_ORDER,action},signal:controller.signal
+   });
+   if(result.error)return {failure:await pdfErrorText(result.error)};
+   if(action==="status")return {data:result.data};
+   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
+   const blob=result.data;
+   if(!(blob instanceof Blob)||blob.size!==info.file_size||blob.size>PDF_MAX||
+      !["application/octet-stream","application/pdf"].includes(blob.type.split(";")[0].trim().toLowerCase()))throw new Error("PDF_MISMATCH");
+   const buffer=await blob.arrayBuffer(),bytes=new Uint8Array(buffer);
+   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
+   const decoder=new TextDecoder();
+   if(bytes.length!==info.file_size||decoder.decode(bytes.subarray(0,5))!=="%PDF-"||
+      !/%%EOF\s*$/.test(decoder.decode(bytes.subarray(Math.max(0,bytes.length-128))))||
+      await pdfDigest(buffer)!==info.sha256)throw new Error("PDF_MISMATCH");
+   return {blob:new Blob([buffer],{type:"application/pdf"})};
+  };
+  const result=await Promise.race([
+   process(),
+   new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error("PDF_TIMEOUT"))},60000)})
+  ]);
+  if(!active())return;
+  if(result.failure){
+   pdfState={kind:"error",info:null,message:result.failure};return;
+  }
+  if(action==="status"){
+   if(!isPdfInfo(result.data))throw new Error("PDF_RESPONSE");
+   pdfState={kind:"available",info:result.data,message:""};
+  }else{
+   // Use a short-lived local URL only after checking the actual returned
+   // file against the size and SHA-256 from the authorized status request.
+   const url=URL.createObjectURL(result.blob);pdfUrls.add(url);
+   const link=node("a");link.href=url;link.download=PDF_NAME;link.hidden=true;
+   document.body.appendChild(link);
+   try{link.click()}finally{
+    link.remove();
+    setTimeout(()=>{if(pdfUrls.delete(url))URL.revokeObjectURL(url)},60000);
+   }
+   pdfState={kind:"downloaded",info,message:"Download gestart. Controleer je downloads."};
+  }
+ }catch(err){
+  if(active()){
+   const msg=err?.message==="PDF_AUTH"?"Log opnieuw in als beheerder.":
+    err?.message==="PDF_TIMEOUT"?"De server reageerde niet binnen 60 seconden.":
+    err?.message==="PDF_MISMATCH"?"Het bestand wijkt af van de gecontroleerde PDF. Download gestopt.":
+    err?.message==="PDF_RESPONSE"?"De bestandscontrole was niet volledig.":"De afleverbon kon niet worden opgehaald.";
+   pdfState={kind:"error",info:null,message:msg};
+  }
+ }finally{
+  clearTimeout(timer);
+  if(active()){pdfTask=null;render()}
+  else if(pdfTask===task)pdfTask=null;
+ }
+}
+function renderPdfAccess(cell,o){
+ if(o.order_number!==PDF_ORDER||getPdfOrder()?.id!==o.id)return;
+ const box=node("div",undefined,"pdf-access");box.setAttribute("aria-live","polite");
+ const state=pdfState;
+ if(state.kind==="checking"||state.kind==="downloading"){
+  box.appendChild(node("div",state.kind==="checking"?"Afleverbon controleren…":"Originele PDF ophalen…","muted"));
+ }else if(["available","downloaded"].includes(state.kind)&&isPdfInfo(state.info)){
+  box.appendChild(badge("Afleverbon opgeslagen (test)","green"));
+  addLine(box,Math.ceil(state.info.file_size/1024)+" KiB · PDF","muted");
+  const button=node("button","Download afleverbon (PDF)","button primary");
+  button.type="button";button.id="adminDownloadTestPdf";
+  button.addEventListener("click",()=>void runPdfAction("download"));box.appendChild(button);
+  if(state.message)addLine(box,state.message,"muted");
+ }else{
+  if(state.kind==="error")addLine(box,state.message,"pdf-error");
+  const button=node("button","Controleer afleverbon","button");
+  button.type="button";button.id="adminCheckTestPdf";
+  button.addEventListener("click",()=>void runPdfAction("status"));box.appendChild(button);
+ }
+ cell.appendChild(box);
+}
 function render(){
 if(!allowed)return;
 const body=el("rows");body.replaceChildren();
@@ -208,6 +379,7 @@ addLine(route,"Bezorgen: "+val(q?.delivery_address),"route-line");
 const payment=node("td");const [label,color]=paymentInfo(o);payment.appendChild(badge(label,color));
 if(q?.total_incl_vat!==null&&q?.total_incl_vat!==undefined&&q.total_incl_vat!==""&&Number.isFinite(Number(q.total_incl_vat)))addLine(payment,new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"}).format(Number(q.total_incl_vat)),"muted count");
 const transport=node("td");transport.appendChild(badge(orderLabels[o.status]||"Onbekende status",["CONFIRMED","DELIVERED"].includes(o.status)?"green":o.status==="CANCELLED"?"red":o.status==="PLANNED"?"blue":"amber"));
+renderPdfAccess(transport,o);
 const driver=node("td");
 const assigned=drivers.find(d=>d.user_id===o.driver_id);
 if(o.driver_id){driver.appendChild(badge(assigned?.display_name?assigned.display_name+" (test)":"Toegewezen (test)","green"));}
@@ -221,7 +393,7 @@ tr.append(ref,plan,customer,route,payment,transport,driver);body.appendChild(tr)
 }
 }
 function endAccess(){
-allowed=false;loaded=false;busy=false;orders=[];drivers=[];driversReady=false;assignmentBusy=false;assignmentLocked=true;pendingOrderId=null;sequence++;
+allowed=false;loaded=false;busy=false;orders=[];drivers=[];driversReady=false;assignmentBusy=false;assignmentLocked=true;pendingOrderId=null;adminId=null;sequence++;resetPdfState();revokePdfUrls();
 if(el("assignDialog").open)el("assignDialog").close();
 el("rows").replaceChildren();el("page").hidden=true;el("sessionNotice").hidden=false;
 el("sessionNotice").textContent="Geen toegang. Log opnieuw in als beheerder.";
@@ -229,7 +401,7 @@ window.location.replace("/DVK/portal/login.html");
 }
 async function loadOrders(){
 if(!allowed||busy)return;
-busy=true;const request=++sequence;orders=[];drivers=[];driversReady=false;loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
+busy=true;const request=++sequence;resetPdfState();orders=[];drivers=[];driversReady=false;loaded=false;truncated=false;render();notice("Testtransportopdrachten worden opgehaald…");el("refresh").disabled=true;
 try{
 const collected=[];const pageSize=200,limit=2000;
 for(let from=0;from<=limit;from+=pageSize){
@@ -250,7 +422,10 @@ drivers=data;driversReady=true;
 truncated=collected.length>limit;orders=collected.slice(0,limit);loaded=true;
 }catch{
 if(allowed&&request===sequence){orders=[];loaded=false;render();notice("De planning kon niet worden opgehaald. Controleer je verbinding en toegangsrechten en klik op Vernieuwen.",true);}
-}finally{if(allowed&&request===sequence){busy=false;el("refresh").disabled=assignmentBusy;if(loaded)render()}}
+}finally{if(allowed&&request===sequence){
+ busy=false;el("refresh").disabled=assignmentBusy;
+ if(loaded){render();if(getPdfOrder())void runPdfAction("status")}
+}}
 }
 el("search").addEventListener("input",render);
 el("statusFilter").addEventListener("change",render);
@@ -265,12 +440,17 @@ async function start(){
 try{
 if(!client)throw new Error("Configuratie ontbreekt");
 const {data,error}=await client.auth.getUser();
-if(error||data?.user?.app_metadata?.dvk_role!=="ADMIN"){endAccess();return}
-allowed=true;el("sessionNotice").hidden=true;el("page").hidden=false;
-client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"||(!session&&event!=="INITIAL_SESSION")||(session&&session.user?.app_metadata?.dvk_role!=="ADMIN"))endAccess()});
+if(error||!data?.user?.id||data.user.app_metadata?.dvk_role!=="ADMIN"){endAccess();return}
+adminId=data.user.id;allowed=true;el("sessionNotice").hidden=true;el("page").hidden=false;
+client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"||(!session&&event!=="INITIAL_SESSION")||(session&&(session.user?.app_metadata?.dvk_role!=="ADMIN"||session.user?.id!==adminId)))endAccess()});
 await loadOrders();
 }catch{el("sessionNotice").className="notice error";el("sessionNotice").textContent="Het portaal kon niet worden geladen. Vernieuw de pagina."}
 }
+window.addEventListener("pagehide",()=>{
+ allowed=false;loaded=false;busy=false;adminId=null;sequence++;resetPdfState();revokePdfUrls();
+ orders=[];drivers=[];el("rows").replaceChildren();el("page").hidden=true;
+});
+window.addEventListener("pageshow",event=>{if(event.persisted)window.location.reload()});
 start();
 </script>
 </body>
