@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
 <title>Offertedetails | DVK Transport Management</title>
 
 <style>
@@ -237,6 +239,14 @@ header .button {
 #paymentActions { margin-top:20px; }
 #paymentLinkBox { margin-top:18px; }
 #paymentLinkValue { width:100%; padding:11px; border:1px solid #cbd5e1; border-radius:5px; font:inherit; }
+#delivery38Panel h2 { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+#delivery38Panel .actions { margin-top:20px; }
+#delivery38Photos { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:20px; }
+#delivery38Photos figure { margin:0; border:1px solid #e2e8f0; border-radius:7px; padding:10px; min-width:0; }
+#delivery38Photos img { width:100%; height:240px; object-fit:contain; background:#f1f5f9; border-radius:5px; display:block; }
+#delivery38Photos figcaption { margin-top:7px; color:#64748b; font-size:12px; font-weight:bold; }
+.delivery38-notice { margin-top:15px; margin-bottom:0; overflow-wrap:anywhere; }
+@media(max-width:650px){ #delivery38Photos {grid-template-columns:1fr;} #delivery38Photos img {height:210px;} }
 </style>
 </head>
 
@@ -373,8 +383,22 @@ header .button {
             <p id="transportConfirmationNotice" role="status" aria-live="polite" hidden></p>
         </section>
 
+        <section class="panel" id="delivery38Panel" hidden>
+            <h2>10. Afleverbewijs <span class="status status-wijzigingsverzoek">TESTMODUS</span></h2>
+            <div class="grid" id="delivery38Fields"></div>
+            <div class="actions">
+                <button id="delivery38Download" class="button primary" type="button" hidden>Download afleverbon (PDF)</button>
+                <button id="delivery38ShowPhotos" class="button secondary" type="button" hidden>Toon afleverfoto's</button>
+                <button id="delivery38HidePhotos" class="button secondary" type="button" hidden>Verberg afleverfoto's</button>
+                <button id="delivery38Refresh" class="button secondary" type="button" hidden>Afleverbewijs vernieuwen</button>
+            </div>
+            <p id="delivery38Message" role="status" aria-live="polite" hidden></p>
+            <div id="delivery38Photos" aria-label="Opgeslagen testafleverfoto's" hidden></div>
+            <p class="help">Uitsluitend testaflevering 038. Foto's blijven privé en worden alleen op verzoek opgehaald. De originele PDF bevat het afleverbewijs, de testhandtekening en beide foto's. De mailstatus wordt alleen na servercontrole getoond; er wordt vanuit dit onderdeel geen nieuwe e-mail verstuurd.</p>
+        </section>
+
         <section class="panel">
-            <h2>10. Acties</h2>
+            <h2 id="actionsHeading">10. Acties</h2>
 
             <p class="help">
                 Bekijk de offerte voordat deze wordt verzonden.
@@ -675,6 +699,300 @@ function renderPayment(q) {
     }
 }
 
+// Afleverbewijs 038: aparte, uitsluitend lezende beheerweergave.
+const DELIVERY38_QUOTE = "DVK-2026-038";
+const DELIVERY38_ORDER = "DVK-TR-2026-038";
+const DELIVERY38_PDF_NAME = DELIVERY38_ORDER + "-afleverbon-TEST-v1.pdf";
+const DELIVERY38_PDF_HASH = "92397282b41f18e7b364b1c8ebae63919e09b1ab0f81a0772301d820bec0154a";
+const DELIVERY38_PDF_SIZE = 339435;
+const DELIVERY38_PDF_FUNCTION = "dvk-admin-test-delivery-pdf-038";
+const DELIVERY38_RECIPIENT = "info@devechtsekoeriers.nl";
+let quoteAdminId = null, quoteLoadSequence = 0;
+let delivery38Task = null, delivery38State = { phase: "idle", proof: null, pdf: null, photos: [], message: "", error: false };
+const delivery38PdfUrls = new Set();
+
+function delivery38DateOk(value) {
+    return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+function delivery38Order(q = currentQuote) {
+    const o = transportOrderState.row;
+    return quoteAdminId && q?.id && q.id === currentQuote?.id && q.quote_number === DELIVERY38_QUOTE &&
+        prepaidApproved(q) && validPaymentAmount(q) && q.language === "NL" &&
+        typeof q.customer_email === "string" && q.customer_email.trim().toLowerCase() === DELIVERY38_RECIPIENT &&
+        transportOrderState.phase === "ready" && o?.id && o.quote_id === q.id &&
+        o.order_number === DELIVERY38_ORDER && o.mode === "TEST" && o.status === "CONFIRMED" &&
+        o.shipment_id === null && o.payment_method === "PREPAID" && !!o.driver_id &&
+        delivery38DateOk(o.confirmed_at) && delivery38DateOk(o.scheduled_at) ? o : null;
+}
+function delivery38Proof(d, includePhotos) {
+    if (!d || d.order_number !== DELIVERY38_ORDER || d.quote_number !== DELIVERY38_QUOTE ||
+        d.mode !== "TEST" || d.execution_status !== "DELIVERED_TEST" || d.event_no !== 10 ||
+        !delivery38DateOk(d.delivered_at) || typeof d.receiver_name !== "string" ||
+        d.receiver_name.length < 5 || d.receiver_name.length > 200 ||
+        (d.note !== null && (typeof d.note !== "string" || d.note.length > 4000)) ||
+        d.photo_count !== 2 || d.photos_included !== includePhotos || !Array.isArray(d.photos) ||
+        d.photos.length !== (includePhotos ? 2 : 0) || d.processing_status !== "SENT" ||
+        !delivery38DateOk(d.sent_at) || Date.parse(d.sent_at) < Date.parse(d.delivered_at) ||
+        typeof d.pdf_stored !== "boolean") return null;
+    return {
+        delivered_at: d.delivered_at, receiver: d.receiver_name, note: d.note,
+        photo_count: d.photo_count, sent_at: d.sent_at,
+        registeredPdf: d.pdf_stored === true && d.pdf_size === DELIVERY38_PDF_SIZE && d.pdf_sha256 === DELIVERY38_PDF_HASH
+    };
+}
+function validDelivery38Pdf(d) {
+    return !!d && d.success === true && d.mode === "TEST" && d.order_number === DELIVERY38_ORDER &&
+        d.available === true && d.file_name === DELIVERY38_PDF_NAME &&
+        d.file_size === DELIVERY38_PDF_SIZE && d.sha256 === DELIVERY38_PDF_HASH;
+}
+function delivery38DecodePhotos(photos) {
+    // De database levert uitsluitend JPEG. Controleer aantal, volgorde,
+    // type en begrensde bestandsgrootte ook in de browser.
+    if (!Array.isArray(photos) || photos.length !== 2) throw new Error("PHOTOS_INVALID");
+    return photos.map((photo, i) => {
+        const s = photo?.image_base64;
+        if (photo?.photo_number !== i + 1 || photo.mime_type !== "image/jpeg" ||
+            typeof s !== "string" || s.length > 699052 || s.length < 8 ||
+            s.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(s)) throw new Error("PHOTOS_INVALID");
+        let binary;
+        try { binary = atob(s); } catch { throw new Error("PHOTOS_INVALID"); }
+        if (binary.length < 10 || binary.length > 524288) throw new Error("PHOTOS_INVALID");
+        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+        if (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255 ||
+            bytes[bytes.length - 2] !== 255 || bytes[bytes.length - 1] !== 217) throw new Error("PHOTOS_INVALID");
+        return new Blob([bytes], { type: "image/jpeg" });
+    });
+}
+function delivery38HidePhotos() {
+    el("delivery38Photos").replaceChildren();
+    for (const url of delivery38State.photos) URL.revokeObjectURL(url);
+    delivery38State.photos = [];
+}
+function resetDelivery38() {
+    if (delivery38Task) { delivery38Task.controller.abort(); delivery38Task = null; }
+    delivery38HidePhotos();
+    for (const url of delivery38PdfUrls) URL.revokeObjectURL(url);
+    delivery38PdfUrls.clear();
+    delivery38State = { phase: "idle", proof: null, pdf: null, photos: [], message: "", error: false };
+    el("delivery38Fields").replaceChildren();
+    el("delivery38Message").textContent = "";
+    el("delivery38Message").hidden = true;
+    el("delivery38Panel").hidden = true;
+    el("actionsHeading").textContent = "10. Acties";
+}
+function delivery38Badge(label, text, css) {
+    const field = document.createElement("div"), caption = document.createElement("div"), badge = document.createElement("span");
+    caption.className = "field-label"; caption.textContent = label;
+    badge.className = "status " + css; badge.textContent = text;
+    field.append(caption, badge);
+    el("delivery38Fields").appendChild(field);
+}
+function renderDelivery38() {
+    const panel = el("delivery38Panel");
+    const q = currentQuote;
+    if (!quoteAdminId || q?.quote_number !== DELIVERY38_QUOTE) {
+        panel.hidden = true;
+        el("actionsHeading").textContent = "10. Acties";
+        return;
+    }
+    panel.hidden = false;
+    el("actionsHeading").textContent = "11. Acties";
+    const state = delivery38State, d = state.proof;
+    const eligible = !!delivery38Order();
+    const inFlight = Boolean(delivery38Task);
+    const fields = el("delivery38Fields"), photos = el("delivery38Photos");
+    fields.replaceChildren();
+    photos.replaceChildren();
+    photos.hidden = state.photos.length === 0;
+    el("delivery38Refresh").hidden = !eligible;
+    el("delivery38Refresh").disabled = inFlight;
+    el("delivery38ShowPhotos").hidden = !eligible || !d || state.photos.length > 0;
+    el("delivery38ShowPhotos").disabled = inFlight;
+    el("delivery38HidePhotos").hidden = state.photos.length === 0;
+    el("delivery38HidePhotos").disabled = inFlight;
+    el("delivery38Download").hidden = !eligible || !d?.registeredPdf || !validDelivery38Pdf(state.pdf);
+    el("delivery38Download").disabled = inFlight;
+
+    if (!eligible) {
+        delivery38Badge("Uitvoeringsstatus", transportOrderState.phase === "loading" ? "Planning wordt opgehaald…" : "Afleverbewijs nog niet toegankelijk", "status-wijzigingsverzoek");
+    } else if (!d) {
+        delivery38Badge("Uitvoeringsstatus", state.phase === "status" ? "Aflevergegevens controleren…" : "Afgeronde testaflevering nog niet bevestigd", "status-wijzigingsverzoek");
+    } else {
+        delivery38Badge("Uitvoeringsstatus (test)", "Afgeleverd (test)", "status-geaccepteerd");
+        addField("delivery38Fields", "Afleverdatum en tijd", formatDateTime(d.delivered_at));
+        addField("delivery38Fields", "Testontvanger", d.receiver);
+        addField("delivery38Fields", "Opgeslagen afleverfoto's", d.photo_count + " van maximaal 2");
+        addField("delivery38Fields", "Opmerking bij aflevering", d.note, true);
+        delivery38Badge("Originele afleverbon (PDF)", validDelivery38Pdf(state.pdf) ? "Opgeslagen en gecontroleerd (test)" :
+            state.phase === "status" ? "Bestand wordt gecontroleerd…" : "Bestandscontrole niet bevestigd",
+            validDelivery38Pdf(state.pdf) ? "status-geaccepteerd" : "status-wijzigingsverzoek");
+        if (validDelivery38Pdf(state.pdf)) addField("delivery38Fields", "Bestand", DELIVERY38_PDF_NAME + "\n" + Math.ceil(DELIVERY38_PDF_SIZE / 1024) + " KiB");
+        delivery38Badge("Automatische afleverbonmail (test)", "Geaccepteerd door Resend", "status-geaccepteerd");
+        addField("delivery38Fields", "Geaccepteerd op", formatDateTime(d.sent_at));
+        addField("delivery38Fields", "Ontvanger testmail", DELIVERY38_RECIPIENT);
+        addField("delivery38Fields", "Handtekening", "Opgenomen in de originele PDF-afleverbon");
+    }
+
+    for (const [i, url] of state.photos.entries()) {
+        const figure = document.createElement("figure"), img = document.createElement("img"), caption = document.createElement("figcaption");
+        img.alt = "Testafleverfoto " + (i + 1); img.decoding = "async"; img.src = url;
+        caption.textContent = "Afleverfoto " + (i + 1);
+        figure.append(img, caption); photos.appendChild(figure);
+    }
+    const message = state.message || (state.phase === "status" ? "Aflevergegevens worden gecontroleerd…" :
+        state.phase === "photos" ? "Afleverfoto's ophalen…" :
+        state.phase === "download" ? "Originele PDF ophalen…" : "");
+    const notice = el("delivery38Message");
+    notice.textContent = message;
+    notice.className = state.error ? "message delivery38-notice" : "help delivery38-notice";
+    notice.hidden = !message;
+}
+async function delivery38EdgeError(error) {
+    const res = error?.context;
+    try {
+        const d = await res?.json?.();
+        if (d?.mode === "TEST" && d.code === "INVALID_STORED_PDF") return "Het opgeslagen PDF-bestand wijkt af. Download gestopt.";
+        if (d?.mode === "TEST" && d.code === "STORED_PDF_UNAVAILABLE") return "De opgeslagen afleverbon is niet beschikbaar.";
+    } catch {}
+    if (res?.status === 401 || res?.status === 403) throw new Error("AUTH");
+    return "Bestandscontrole niet bevestigd. Controleer de verbinding en probeer opnieuw.";
+}
+async function runDelivery38(action) {
+    const o = delivery38Order();
+    if (!o || !["status", "photos", "download"].includes(action) || delivery38Task) return;
+    const previous = delivery38State;
+    if (action === "photos" && (!previous.proof || previous.photos.length)) return;
+    if (action === "download" && (!previous.proof?.registeredPdf || !validDelivery38Pdf(previous.pdf))) return;
+    if (action === "status") delivery38HidePhotos();
+
+    const owner = quoteAdminId, quoteId = currentQuote.id, orderId = o.id, readSeq = transportOrderReadSequence;
+    const controller = new AbortController(), task = { controller };
+    delivery38Task = task;
+    const active = () => quoteAdminId === owner && currentQuote?.id === quoteId &&
+        transportOrderReadSequence === readSeq && delivery38Order()?.id === orderId &&
+        delivery38Task === task && !controller.signal.aborted;
+    const ensureActive = () => { if (!active()) throw new Error("CANCELLED"); };
+    let proof = action === "status" ? null : previous.proof;
+    delivery38State = { phase: action, proof, pdf: action === "status" ? null : previous.pdf,
+        photos: previous.photos, message: "", error: false };
+    renderDelivery38();
+    let timer;
+    try {
+        const process = async () => {
+            const { data: sessionData, error: sessionError } = await client.auth.getSession();
+            ensureActive();
+            const session = sessionData?.session;
+            if (sessionError || session?.user?.id !== owner || !session.access_token) throw new Error("AUTH");
+            const token = session.access_token;
+            const { data: auth, error: authError } = await client.auth.getUser(token);
+            ensureActive();
+            if (authError || auth?.user?.id !== owner || auth.user.app_metadata?.dvk_role !== "ADMIN") throw new Error("AUTH");
+
+            if (action !== "download") {
+                const { data, error } = await client.rpc("dvk_admin_test_delivery_038", {
+                    p_order_number: DELIVERY38_ORDER, p_include_photos: action === "photos"
+                }).abortSignal(controller.signal);
+                ensureActive();
+                if (error) throw new Error("PROOF_READ");
+                const validated = delivery38Proof(data, action === "photos");
+                if (!validated) throw new Error("PROOF_RESPONSE");
+                if (action === "photos") {
+                    if (JSON.stringify(validated) !== JSON.stringify(previous.proof)) throw new Error("PROOF_CHANGED");
+                    return { blobs: delivery38DecodePhotos(data.photos) };
+                }
+                proof = validated;
+                delivery38State.proof = proof;
+                renderDelivery38();
+                if (!proof.registeredPdf) return { failure: "De originele PDF-registratie is niet bevestigd." };
+            }
+
+            const result = await client.functions.invoke(DELIVERY38_PDF_FUNCTION, {
+                method: "POST", headers: { Authorization: "Bearer " + token },
+                body: { order_number: DELIVERY38_ORDER, action }, signal: controller.signal
+            });
+            ensureActive();
+            if (result.error) return { failure: await delivery38EdgeError(result.error) };
+            if (action === "status") {
+                if (!validDelivery38Pdf(result.data)) throw new Error("PDF_RESPONSE");
+                return { info: result.data };
+            }
+            const blob = result.data;
+            if (!(blob instanceof Blob) || blob.size !== DELIVERY38_PDF_SIZE ||
+                !["application/pdf", "application/octet-stream"].includes(blob.type.split(";")[0].trim().toLowerCase())) throw new Error("PDF_MISMATCH");
+            const buffer = await blob.arrayBuffer(), bytes = new Uint8Array(buffer), decoder = new TextDecoder();
+            ensureActive();
+            if (bytes.length !== DELIVERY38_PDF_SIZE || decoder.decode(bytes.subarray(0, 5)) !== "%PDF-" ||
+                !/%%EOF\s*$/.test(decoder.decode(bytes.subarray(bytes.length - 128)))) throw new Error("PDF_MISMATCH");
+            const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", buffer)), n => n.toString(16).padStart(2, "0")).join("");
+            ensureActive();
+            if (hash !== DELIVERY38_PDF_HASH) throw new Error("PDF_MISMATCH");
+            return { blob: new Blob([buffer], { type: "application/pdf" }) };
+        };
+
+        const result = await Promise.race([process(), new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("TIMEOUT")), 60000);
+        })]);
+        ensureActive();
+        if (result.failure) {
+            delivery38State = { ...delivery38State, phase: "ready", proof, pdf: null, message: result.failure, error: true };
+            return;
+        }
+        if (action === "status") {
+            delivery38State = { phase: "ready", proof, pdf: result.info, photos: [], message: "", error: false };
+        } else if (action === "photos") {
+            const urls = [];
+            try { for (const blob of result.blobs) urls.push(URL.createObjectURL(blob)); }
+            catch { for (const url of urls) URL.revokeObjectURL(url); throw new Error("PHOTOS_INVALID"); }
+            delivery38State = { ...previous, phase: "ready", photos: urls, message: "", error: false };
+        } else {
+            const url = URL.createObjectURL(result.blob); delivery38PdfUrls.add(url);
+            const link = document.createElement("a");
+            link.href = url; link.download = DELIVERY38_PDF_NAME; link.hidden = true;
+            document.body.appendChild(link);
+            try { link.click(); }
+            finally {
+                link.remove();
+                setTimeout(() => { if (delivery38PdfUrls.delete(url)) URL.revokeObjectURL(url); }, 60000);
+            }
+            delivery38State = { ...previous, phase: "ready", message: "Download gestart. Controleer je downloads.", error: false };
+        }
+    } catch (error) {
+        if (active()) {
+            const messages = {
+                AUTH: "Log opnieuw in als beheerder.", PROOF_READ: "Afleverbewijs niet toegankelijk.",
+                PROOF_RESPONSE: "Afgeronde testaflevering niet bevestigd.", PROOF_CHANGED: "Aflevergegevens zijn gewijzigd. Vernieuw eerst het afleverbewijs.",
+                PHOTOS_INVALID: "De afleverfoto's konden niet veilig worden weergegeven.",
+                PDF_MISMATCH: "Bestand wijkt af van de originele PDF. Download gestopt.",
+                PDF_RESPONSE: "De bestandscontrole was niet volledig.", TIMEOUT: "Geen reactie binnen 60 seconden. Controleer opnieuw."
+            };
+            // Bij een autorisatie-fout of gewijzigde registratie oude gegevens wissen.
+            if (["AUTH", "PROOF_READ", "PROOF_RESPONSE", "PROOF_CHANGED"].includes(error?.message)) {
+                delivery38HidePhotos(); proof = null;
+                delivery38State = { phase: "ready", proof: null, pdf: null, photos: [], message: messages[error.message], error: true };
+            } else {
+                delivery38State = { ...delivery38State, phase: "ready", proof,
+                    pdf: action === "photos" ? previous.pdf : null,
+                    message: messages[error?.message] || "Aflevergegevens konden niet worden opgehaald.", error: true };
+            }
+            if (error?.message === "TIMEOUT") controller.abort();
+        }
+    } finally {
+        clearTimeout(timer);
+        if (delivery38Task === task) {
+            delivery38Task = null;
+            if (quoteAdminId === owner && currentQuote?.id === quoteId && transportOrderReadSequence === readSeq) renderDelivery38();
+        }
+    }
+}
+
+el("delivery38Refresh").addEventListener("click", () => void runDelivery38("status"));
+el("delivery38ShowPhotos").addEventListener("click", () => void runDelivery38("photos"));
+el("delivery38HidePhotos").addEventListener("click", () => {
+    if (delivery38Task) return;
+    delivery38HidePhotos(); renderDelivery38();
+});
+el("delivery38Download").addEventListener("click", () => void runDelivery38("download"));
+
 function isPlanningTestQuote(q) {
     return Boolean(q && planningTestQuotes.has(q.quote_number));
 }
@@ -819,9 +1137,11 @@ function renderTransportOrder(q) {
 
 async function loadTransportOrder(q) {
     const sequence = ++transportOrderReadSequence;
+    resetDelivery38();
     transportOrderState = { phase: "loading", row: null };
     transportConfirmationState = { phase: "loading", row: null };
     renderTransportOrder(q);
+    renderDelivery38();
     if (!isPlanningTestQuote(q)) return;
     try {
         const { data, error } = await client.from("transport_orders")
@@ -861,6 +1181,8 @@ async function loadTransportOrder(q) {
         transportConfirmationState = { phase: "error", row: null };
     }
     renderTransportOrder(q);
+    renderDelivery38();
+    if (delivery38Order(q)) void runDelivery38("status");
 }
 
 el("refreshTransportButton").addEventListener("click", async () => {
@@ -1682,6 +2004,10 @@ if (status === "CONCEPT") {
 
 async function loadQuote() {
 
+    const loadSequence = ++quoteLoadSequence;
+    paymentReadSequence++; transportOrderReadSequence++;
+    quoteAdminId = null;
+    resetDelivery38();
     try {
 
         if (!client) {
@@ -1692,6 +2018,7 @@ async function loadQuote() {
 
         const { data: authData, error: authError } =
             await client.auth.getUser();
+        if (loadSequence !== quoteLoadSequence) return;
 
         if (authError || !authData.user) {
 
@@ -1715,6 +2042,7 @@ async function loadQuote() {
             return;
         }
 
+        quoteAdminId = authData.user.id;
         const params = new URLSearchParams(
             window.location.search
         );
@@ -1776,6 +2104,7 @@ async function loadQuote() {
             .eq("quote_number", quoteNumber)
             .maybeSingle();
 
+        if (loadSequence !== quoteLoadSequence || quoteAdminId !== authData.user.id) return;
         if (error) throw error;
 
         if (!data) {
@@ -1790,6 +2119,9 @@ async function loadQuote() {
 
     } catch (error) {
 
+        if (loadSequence !== quoteLoadSequence) return;
+        quoteAdminId = null;
+        resetDelivery38();
         console.error("Offerte laden:", error);
 
         showError(
@@ -1801,9 +2133,14 @@ async function loadQuote() {
 
 if (client) {
 
-    client.auth.onAuthStateChange((event) => {
+    client.auth.onAuthStateChange((event, session) => {
 
-        if (event === "SIGNED_OUT") {
+        if (event === "SIGNED_OUT" ||
+            (quoteAdminId && event !== "INITIAL_SESSION" &&
+                (!session || session.user?.id !== quoteAdminId || session.user?.app_metadata?.dvk_role !== "ADMIN"))) {
+            quoteAdminId = null;
+            quoteLoadSequence++;
+            resetDelivery38();
             currentQuoteNumber = null;
             currentQuote = null;
             paymentReadSequence++;
@@ -1825,6 +2162,13 @@ if (client) {
         }
     });
 }
+
+window.addEventListener("pagehide", () => {
+    quoteAdminId = null; quoteLoadSequence++; paymentReadSequence++; transportOrderReadSequence++;
+    resetDelivery38(); currentQuoteNumber = null; currentQuote = null;
+    el("page").hidden = true;
+});
+window.addEventListener("pageshow", event => { if (event.persisted) window.location.reload(); });
 
 loadQuote();
 
