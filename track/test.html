@@ -263,7 +263,11 @@
 
       function validate(data) {
         if (!data || typeof data !== "object" || Array.isArray(data)) return false;
-        if (data.mode !== "TEST" || data.order_number !== "DVK-TR-2026-036") return false;
+        if (
+    data.mode !== "TEST" ||
+    typeof data.order_number !== "string" ||
+    !/^DVK-TR-\d{4}-\d+$/.test(data.order_number)
+) return false;
         const n = data.event_no;
         if (!Number.isInteger(n) || n < 1 || n > STAGES.length) return false;
         if (data.status !== STAGES[n - 1][0] || !validDate(data.updated_at)) return false;
@@ -409,6 +413,32 @@
         clearResult();
         setMessage("", "");
       });
+          // Persoonlijke trackinglink verwerken.
+      const trackingParams = new URLSearchParams(
+        window.location.hash.slice(1)
+      );
+
+      const linkToken = trackingParams.get("token");
+
+      if (linkToken !== null) {
+        // Verwijder de token uit de adresbalk.
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname
+        );
+
+        if (UUID.test(linkToken)) {
+          codeInput.value = linkToken;
+          void lookup();
+        } else {
+          setMessage(
+            "Deze trackinglink is ongeldig.",
+            "error"
+          );
+        }
+      }
+
     })();
   </script>
 </body>
