@@ -263,11 +263,9 @@
 
       function validate(data) {
         if (!data || typeof data !== "object" || Array.isArray(data)) return false;
-        if (
-    data.mode !== "TEST" ||
-    typeof data.order_number !== "string" ||
-    !/^DVK-TR-\d{4}-\d+$/.test(data.order_number)
-) return false;
+        if (data.mode !== "TEST" ||
+            typeof data.order_number !== "string" ||
+            !/^DVK-TR-\d{4}-\d+$/.test(data.order_number)) return false;
         const n = data.event_no;
         if (!Number.isInteger(n) || n < 1 || n > STAGES.length) return false;
         if (data.status !== STAGES[n - 1][0] || !validDate(data.updated_at)) return false;
@@ -336,7 +334,7 @@
         }
 
         // De code gaat uitsluitend naar de afgeschermde RPC.
-        // Niet in URLs, lokale opslag, HTML of consolelogs opslaan.
+        // Niet in lokale opslag, HTML of consolelogs opslaan.
         const client = window.supabaseClient;
         if (!client || typeof client.rpc !== "function") {
           setMessage("De testomgeving kan niet worden geladen. Vernieuw de pagina en probeer het opnieuw.", "error");
@@ -413,32 +411,17 @@
         clearResult();
         setMessage("", "");
       });
-          // Persoonlijke trackinglink verwerken.
-      const trackingParams = new URLSearchParams(
-        window.location.hash.slice(1)
-      );
-
-      const linkToken = trackingParams.get("token");
-
+      // Persoonlijke trackinglink verwerken.
+      const linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
       if (linkToken !== null) {
-        // Verwijder de token uit de adresbalk.
-        window.history.replaceState(
-          null,
-          "",
-          window.location.pathname
-        );
-
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
         if (UUID.test(linkToken)) {
           codeInput.value = linkToken;
           void lookup();
         } else {
-          setMessage(
-            "Deze trackinglink is ongeldig.",
-            "error"
-          );
+          setMessage("Deze trackinglink is ongeldig.", "error");
         }
       }
-
     })();
   </script>
 </body>
