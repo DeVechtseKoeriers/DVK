@@ -102,7 +102,8 @@ h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
 </div>
 <p class="description">Alleen jouw toegewezen testtransporten. Dit overzicht reserveert geen echte rit en wordt niet meegenomen in de bestaande routeplanner.</p>
 <nav class="test-nav" aria-label="Testopdracht kiezen">
-<a id="test037" class="button" href="/DVK/driver/test-planning.html">DVK-TR-2026-037</a>
+<a id="test038" class="button" href="/DVK/driver/test-planning.html">DVK-TR-2026-038</a>
+<a id="test037" class="button" href="/DVK/driver/test-planning.html?test=037">DVK-TR-2026-037 (archief)</a>
 <a id="test036" class="button" href="/DVK/driver/test-planning.html?test=036">DVK-TR-2026-036 (archief)</a>
 </nav>
 <div id="notice" class="notice" role="status">Toegang wordt gecontroleerd…</div>
@@ -116,12 +117,14 @@ const el=id=>document.getElementById(id);
 const client=window.supabaseClient;
 const zone="Europe/Amsterdam";
 let userId=null,busy=false,sequence=0;
-let storageAttempt=null;
-const archived=new URLSearchParams(location.search).get("test")==="036";
-const pilot=archived?"DVK-TR-2026-036":"DVK-TR-2026-037";
-const quoteNumber=archived?"DVK-2026-036":"DVK-2026-037";
-const rpcSuffix=archived?"":"_037";
-el(archived?"test036":"test037").setAttribute("aria-current","page");
+const requestedTest=new URLSearchParams(location.search).get("test");
+const testNumber=["036","037","038"].includes(requestedTest)?requestedTest:"038";
+const archived=testNumber!=="038";
+const supportsProof=testNumber!=="036";
+const pilot="DVK-TR-2026-"+testNumber;
+const quoteNumber="DVK-2026-"+testNumber;
+const rpcSuffix=testNumber==="036"?"":"_"+testNumber;
+el("test"+testNumber).setAttribute("aria-current","page");
 const stages=[
   {id:"READY",label:"Gereed voor uitvoering",action:null},
   {id:"EN_ROUTE_PICKUP",label:"Onderweg naar ophaaladres",action:"Start testtransport"},
@@ -226,7 +229,7 @@ function validateProof(p,e){
     !Array.isArray(p.photos)||p.photos.length!==p.photo_count)return false;
  return p.photos.every((photo,i)=>photo&&photo.photo_number===i+1&&photo.mime_type==="image/jpeg"&&validJpegBase64(photo.image_base64));
 }
-/* PDF-afleverbon: uitsluitend voor testopdracht 037, zonder databasewijzigingen. */
+/* PDF-afleverbon: lokale kopie voor testopdrachten 037 en 038, zonder databasewijzigingen. */
 let pdfLibraryPromise=null;
 function loadPdfLibrary(){
  if(window.PDFLib?.PDFDocument)return Promise.resolve(window.PDFLib);
@@ -249,7 +252,7 @@ function loadPdfLibrary(){
  return pdfLibraryPromise;
 }
 async function createDeliveryPdf(lib,order,execution,proof){
- if(archived||!order||order.order_number!==pilot||order.quote_number!==quoteNumber||
+ if(!supportsProof||!order||order.order_number!==pilot||order.quote_number!==quoteNumber||
     order.transport_status!=="CONFIRMED"||!validateExecution(execution)||!validateProof(proof,execution)){
   throw new Error("PDF_PROOF");
  }
@@ -399,7 +402,7 @@ async function createDeliveryPdf(lib,order,execution,proof){
  return await doc.save();
 }
 async function downloadDeliveryPdf(button,message){
- if(archived||!userId||busy||button.disabled)return;
+ if(!supportsProof||!userId||busy||button.disabled)return;
  const owner=userId,request=sequence;
  const active=()=>owner===userId&&request===sequence&&button.isConnected;
  button.disabled=true;button.textContent="Afleverbon voorbereiden...";
@@ -409,9 +412,9 @@ async function downloadDeliveryPdf(button,message){
   if(!active())return;
   if(authError||auth?.user?.id!==owner)throw new Error("PDF_AUTH");
   const [orders,exe,saved]=await Promise.all([
-   client.rpc("dvk_my_test_transport_orders_037"),
-   client.rpc("dvk_my_test_execution_037"),
-   client.rpc("dvk_my_test_delivery_proof_037")
+   client.rpc("dvk_my_test_transport_orders"+rpcSuffix),
+   client.rpc("dvk_my_test_execution"+rpcSuffix),
+   client.rpc("dvk_my_test_delivery_proof"+rpcSuffix)
   ]);
   if(!active())return;
   if(orders.error||exe.error||saved.error||!Array.isArray(orders.data)||orders.data.length!==1||
@@ -421,7 +424,7 @@ async function downloadDeliveryPdf(button,message){
   const bytes=await createDeliveryPdf(lib,orders.data[0],exe.data,saved.data);
   if(!active())return;
   const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
-  const link=node("a");link.href=url;link.download="DVK-TR-2026-037-afleverbon-TEST.pdf";link.hidden=true;
+  const link=node("a");link.href=url;link.download=pilot+"-afleverbon-TEST-lokale-kopie.pdf";link.hidden=true;
   document.body.appendChild(link);
   try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
   message.textContent="De testafleverbon is gegenereerd. Controleer je downloads.";
@@ -433,119 +436,46 @@ async function downloadDeliveryPdf(button,message){
     "De testafleverbon kon niet worden gemaakt. Vernieuw de pagina en probeer opnieuw. De aflevering blijft opgeslagen.";
   }
  }finally{
-  if(active()){button.disabled=false;button.textContent="Download afleverbon (PDF)"}
+  if(active()){button.disabled=false;button.textContent="Download lokale kopie (PDF)"}
  }
 }
 
-// TEST 037: only the authenticated Edge Function may create the private PDF.
-// No service-role key, storage URL, signature or photo data is sent from here.
-const STORAGE_FN="dvk-generate-test-delivery-pdf";
-const STORAGE_FILE="DVK-TR-2026-037-afleverbon-TEST-v1.pdf";
-function validStorageResult(d,photoCount){
- return !!d&&d.success===true&&d.mode==="TEST"&&d.order_number==="DVK-TR-2026-037"&&
-  d.stored===true&&typeof d.already_stored==="boolean"&&d.file_name===STORAGE_FILE&&
-  Number.isInteger(d.file_size)&&d.file_size>100&&d.file_size<=5242880&&
-  typeof d.sha256==="string"&&/^[a-f0-9]{64}$/.test(d.sha256)&&d.photo_count===photoCount;
+// Read-only status; all generation and sending for 038 happens server-side.
+const processingStates=["QUEUED","GENERATING","PDF_READY","SENDING","SENT","REVIEW_REQUIRED"];
+function validateProcessing(p){
+ return !!p&&p.mode==="TEST"&&p.order_number==="DVK-TR-2026-038"&&
+  processingStates.includes(p.status)&&typeof p.pdf_stored==="boolean"&&
+  (p.pdf_stored?Number.isInteger(p.pdf_size)&&p.pdf_size>100&&p.pdf_size<=5242880:p.pdf_size===null)&&
+  Number.isInteger(p.dispatch_count)&&p.dispatch_count>=0&&p.dispatch_count<=3&&
+  (p.status!=="SENT"||(typeof p.sent_at==="string"&&Number.isFinite(Date.parse(p.sent_at))));
 }
-const storageErrors={
- LOGIN_REQUIRED:"Log opnieuw in bij het chauffeursportaal.",
- NO_AUTHORIZED_DELIVERED_TEST_ORDER:"Het afleverbewijs is niet beschikbaar voor deze testchauffeur.",
- UNEXPECTED_BUCKET_CONFIGURATION:"De instellingen van de privé-opslag moeten worden gecontroleerd.",
- CONFIGURATION_MISSING:"De serverfunctie is nog niet volledig ingesteld.",
- PDF_GENERATION_FAILED:"De server kon de PDF niet genereren.",
- PDF_SIZE_OR_FORMAT:"De PDF voldoet niet aan de bestandsvereisten.",
- STORAGE_NOT_VERIFIED:"De opslag kon nog niet worden gecontroleerd.",
- EXISTING_FILE_CONFLICT:"Het bestaande bestand wijkt af. Er is niets overschreven.",
- TEST_PDF_PROCESSING_FAILED:"De server kon de testafleverbon niet verwerken.",
- ORIGIN_NOT_ALLOWED:"Deze website mag de testfunctie niet aanroepen.",
- ONLY_TEST_037:"De functie accepteert uitsluitend testopdracht 037.",
- INVALID_REQUEST:"Het verzoek kon niet worden verwerkt."
-};
-async function storageErrorText(error){
- const res=error?.context;
- const status=Number.isInteger(res?.status)&&res.status>=400&&res.status<=599?res.status:null;
- let code=null;
- try{
-  if(typeof res?.json==="function"){
-   const d=await res.json();
-   if(d?.mode==="TEST"&&typeof d.code==="string"&&
-      Object.prototype.hasOwnProperty.call(storageErrors,d.code))code=d.code;
-  }
- }catch{}
- if(code)return storageErrors[code]+" ("+code+")";
- if(status===401)return "De aanmelding is niet geaccepteerd (HTTP 401). Log eventueel opnieuw in.";
- if(status===404)return "De serverfunctie is niet gevonden (HTTP 404). Controleer de functienaam.";
- return status?"De serverfunctie gaf HTTP "+status+".":"Controleer de verbinding en probeer opnieuw.";
-}
-function cancelStorageAttempt(){
- if(storageAttempt){storageAttempt.controller.abort();storageAttempt=null}
-}
-async function storeDeliveryPdf(proof,execution,button,message){
- if(archived||pilot!=="DVK-TR-2026-037"||!userId||busy||storageAttempt||
-    !validateExecution(execution)||!validateProof(proof,execution)||
-    !button.isConnected||!message.isConnected)return;
- const owner=userId,request=sequence,controller=new AbortController();
- const attempt={controller};
- storageAttempt=attempt;
- const active=()=>owner===userId&&request===sequence&&storageAttempt===attempt&&button.isConnected&&message.isConnected;
- el("refresh").disabled=true;
- button.hidden=true;button.disabled=true;
- message.className="notice";
- message.textContent="Afleverbon wordt op de server gegenereerd en gecontroleerd…";
- let timer;
- try{
-  const process=async()=>{
-   const {data:sessionData,error:sessionError}=await client.auth.getSession();
-   const session=sessionData?.session;
-   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
-   if(sessionError||session?.user?.id!==owner||!session.access_token)throw new Error("STORAGE_AUTH");
-   const token=session.access_token;
-   const {data:auth,error:authError}=await client.auth.getUser(token);
-   if(!active()||controller.signal.aborted)throw new Error("CANCELLED");
-   if(authError||auth?.user?.id!==owner)throw new Error("STORAGE_AUTH");
-   const result=await client.functions.invoke(STORAGE_FN,{
-    method:"POST",
-    headers:{"Authorization":"Bearer "+token},
-    body:{order_number:"DVK-TR-2026-037"},
-    signal:controller.signal
-   });
-   if(result.error)return {failure:await storageErrorText(result.error)};
-   return {data:result.data};
-  };
-  const result=await Promise.race([
-   process(),
-   new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error("STORAGE_TIMEOUT"))},60000)})
-  ]);
-  if(!active())return;
-  if(result.failure){
-   message.className="notice error";
-   message.textContent="PDF-opslag niet bevestigd. "+result.failure+" De testaflevering blijft opgeslagen.";
-   button.hidden=false;
-   return;
-  }
-  if(!validStorageResult(result.data,proof.photo_count))throw new Error("STORAGE_RESPONSE");
-  message.className="notice success";
-  message.textContent=result.data.already_stored?
-   "Afleverbon was al veilig opgeslagen en is opnieuw gecontroleerd.":
-   "Afleverbon automatisch opgeslagen en gecontroleerd in Supabase.";
-  const detail=node("p",STORAGE_FILE+" · "+Math.ceil(result.data.file_size/1024)+" KiB","help");
-  message.appendChild(detail);
- }catch(err){
-  if(active()){
-   message.className="notice error";
-   const why=err?.message==="STORAGE_AUTH"?"Log opnieuw in.":
-    err?.message==="STORAGE_TIMEOUT"?"De server reageerde niet binnen 60 seconden. Het bestand kan al zijn opgeslagen.":
-    err?.message==="STORAGE_RESPONSE"?"De serverbevestiging was onvolledig.":"Controleer de verbinding.";
-   message.textContent="PDF-opslag niet bevestigd. "+why+" De testaflevering blijft opgeslagen.";
-   button.hidden=false;
-  }
- }finally{
-  clearTimeout(timer);
-  if(active()){
-   button.disabled=false;el("refresh").disabled=false;
-  }
-  if(storageAttempt===attempt)storageAttempt=null;
+function renderProcessing(p){
+ const panel=node("section",undefined,"storage-panel");
+ panel.style.marginTop="16px";
+ panel.setAttribute("aria-label","Automatische verwerking testafleverbon");
+ panel.appendChild(node("h3","Automatische verwerking (test)"));
+ if(!p){
+  panel.appendChild(node("div","De verwerkingsstatus kon niet worden opgehaald. Vernieuw de pagina. Verstuur de aflevering niet opnieuw.","notice error"));
+  return panel;
  }
+ const safeText={
+  QUEUED:"Aflevering opgeslagen. De automatische verwerking staat in de wachtrij.",
+  GENERATING:"De server maakt de testafleverbon aan.",
+  PDF_READY:"De server heeft de PDF geregistreerd. De testmail wordt voorbereid.",
+  SENDING:"De server verwerkt de eenmalige testmail.",
+  SENT:"Testmail geaccepteerd door Resend. Controleer de inbox.",
+  REVIEW_REQUIRED:"Handmatige controle nodig. Verzend de aflevering of testmail niet opnieuw."
+ };
+ const problem=p.status==="REVIEW_REQUIRED"||(p.status==="QUEUED"&&p.dispatch_count>=3)||(p.status==="SENT"&&!p.pdf_stored);
+ const info=p.status==="QUEUED"&&p.dispatch_count>=3?"Wachtrij: maximaal drie verzoeken geregistreerd. Controleer de serverstatus als de verwerking blijft wachten.":safeText[p.status];
+ panel.appendChild(node("div",info,"notice"+(problem?" error":p.status==="SENT"?" success":"")));
+ const details=node("div",undefined,"grid");details.style.marginTop="12px";
+ field(details,"PDF-opslag",p.pdf_stored?"Opgeslagen · "+Math.ceil(p.pdf_size/1024)+" KiB":"Nog niet bevestigd");
+ field(details,"Testmail",p.status==="SENT"?"Geaccepteerd door Resend":p.status==="REVIEW_REQUIRED"?"Controle nodig":"Nog niet bevestigd");
+ if(p.status==="SENT")field(details,"Geaccepteerd op",eventDate(p.sent_at));
+ panel.appendChild(details);
+ panel.appendChild(node("p","De testmail wordt uitsluitend naar het eigen DVK-mailadres gestuurd. Vernieuw bovenaan om de serverstatus op te halen. Er is geen echte aflevering.","help"));
+ return panel;
 }
 
 function renderSavedProof(proof,execution){
@@ -572,24 +502,15 @@ function renderSavedProof(proof,execution){
   section.appendChild(grid);
  }else section.appendChild(node("p","Geen afleverfoto's toegevoegd.","help"));
  const pdfControls=node("div",undefined,"pdf-controls");
- const storagePanel=node("div",undefined,"storage-panel");
- storagePanel.appendChild(node("h3","Automatische PDF-opslag (test)"));
- const storageMessage=node("div","PDF-opslag wordt voorbereid…","notice");
- storageMessage.id="testStorageMessage";storageMessage.setAttribute("role","status");
- const retry=node("button","PDF-opslag opnieuw proberen","button");
- retry.type="button";retry.id="retryTestPdfStorage";retry.hidden=true;retry.disabled=true;
- retry.addEventListener("click",()=>storeDeliveryPdf(proof,execution,retry,storageMessage));
- storagePanel.append(storageMessage,retry);
- pdfControls.appendChild(storagePanel);
- const pdfButton=node("button","Download afleverbon (PDF)","button primary");
+ const pdfButton=node("button","Download lokale kopie (PDF)","button primary");
  pdfButton.type="button";pdfButton.id="downloadTestDeliveryPdf";
- const pdfMessage=node("p","Download desgewenst ook een lokaal gegenereerde testafleverbon met handtekening en eventuele afleverfoto’s.","help");
+ const pdfMessage=node("p","Deze lokale kopie bevat de testhandtekening en eventuele afleverfoto’s. Dit is niet het automatisch opgeslagen serverbestand en er wordt geen e-mail verstuurd.","help");
  pdfMessage.setAttribute("role","status");
  pdfButton.addEventListener("click",()=>downloadDeliveryPdf(pdfButton,pdfMessage));
  pdfControls.append(pdfButton,pdfMessage);section.appendChild(pdfControls);
  return section;
 }
-function renderExecution(e,proof){
+function renderExecution(e,proof,processing){
  const panel=node("section",undefined,"execution");
  panel.setAttribute("aria-label","Testuitvoering");
  panel.appendChild(node("h3","Uitvoeringsstatus (test)"));
@@ -609,11 +530,12 @@ function renderExecution(e,proof){
  panel.appendChild(head);
 
  if(e.event_no===9&&!archived){
-  panel.appendChild(node("p","De testchauffeur is aangekomen. Bevestig de aflevering met een fictieve ontvanger en testhandtekening.","help"));
+  panel.appendChild(node("p","De testchauffeur is aangekomen. Bevestig de aflevering met een fictieve ontvanger en testhandtekening. De server verwerkt daarna automatisch de PDF en de testmail naar het eigen DVK-mailadres.","help"));
   panel.appendChild(renderDeliveryForm(e));
  }else if(e.event_no===10){
   panel.appendChild(node("p","De testaflevering is geregistreerd op "+eventDate(e.history[9].recorded_at)+". Er is geen echte zending of aflevering bevestigd.","help"));
-  if(!archived)panel.appendChild(renderSavedProof(proof,e));
+  if(supportsProof)panel.appendChild(renderSavedProof(proof,e));
+  if(!archived)panel.appendChild(renderProcessing(processing));
  }else if(archived){
   panel.appendChild(node("p","Deze eerdere testopdracht is alleen-lezen.","help"));
  }else{
@@ -812,7 +734,7 @@ async function confirmTestDelivery(snapshot,receiver,note,signature,photos){
  const aborter=new AbortController();
  let timeout;
  try{
-  let rpc=client.rpc("dvk_confirm_test_delivery_037",{
+  let rpc=client.rpc("dvk_confirm_test_delivery_038",{
    p_order_number:pilot,
    p_expected_event_no:9,
    p_receiver_name:receiver,
@@ -853,7 +775,7 @@ function renderHistory(e){
  section.appendChild(list);
  return section;
 }
-function render(o,e,proof){
+function render(o,e,proof,processing){
 const card=node("article",undefined,"card");
 const header=node("div",undefined,"card-header");
 const title=node("div");title.append(node("h2",o.order_number),node("p","Offerte "+value(o.quote_number),"order-label"));
@@ -872,23 +794,22 @@ for(const a of extras(o.extra_addresses))stop(route,i++,"Extra adres",a);
 stop(route,i,"Bezorgen",o.delivery_address);
 const details=node("div");
 field(details,"Bijzonderheden",o.special_instructions);
-const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. Echte ritten, GPS-controle en automatische verzending van afleverdocumenten zijn nog niet gekoppeld. De afleverfoto’s blijven afgeschermd; deze opdracht heeft nog geen eigen openbare testtrackingcode.","help");
-card.append(header,renderExecution(e,proof),grid,route,details,renderHistory(e),help);return card;
+const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. De automatische afleverbon en testmail worden uitsluitend voor deze testopdracht verwerkt. Echte ritten en GPS-controle zijn niet gekoppeld. De afleverfoto’s blijven afgeschermd; deze opdracht heeft nog geen eigen openbare testtrackingcode.","help");
+card.append(header,renderExecution(e,proof,processing),grid,route,details,renderHistory(e),help);return card;
 }
 function clear(){
 el("orders").replaceChildren();el("orders").hidden=true;
 }
 function endAccess(){
-userId=null;sequence++;busy=false;cancelStorageAttempt();clear();el("refresh").disabled=true;
+userId=null;sequence++;busy=false;clear();el("refresh").disabled=true;
 notice("Log in bij het chauffeursportaal om je testtransporten te bekijken.");
 window.location.replace("/DVK/driver/login.html");
 }
 async function loadOrders(action=null){
-if(!userId||busy||storageAttempt)return;
+if(!userId||busy)return;
 const request=++sequence,owner=userId;
 const active=()=>request===sequence&&owner===userId;
 busy=true;clear();el("refresh").disabled=true;notice("Jouw testtransporten worden opgehaald…");
-let autoStore=null;
 try{
  const {data,error}=await client.rpc("dvk_my_test_transport_orders"+rpcSuffix);
  if(!active())return;
@@ -903,20 +824,24 @@ try{
  }catch{if(!active())return}
  if(!active())return;
  let proof=null;
- if(!archived&&execution?.event_no===10){
+ if(supportsProof&&execution?.event_no===10){
   try{
-   const result=await client.rpc("dvk_my_test_delivery_proof_037");
+   const result=await client.rpc("dvk_my_test_delivery_proof"+rpcSuffix);
    if(!active())return;
    if(!result.error&&validateProof(result.data,execution))proof=result.data;
   }catch{if(!active())return}
  }
- if(!active())return;
- el("orders").appendChild(render(data[0],execution,proof));
- el("orders").hidden=false;
- if(!archived&&execution?.event_no===10&&proof){
-  const button=el("retryTestPdfStorage"),message=el("testStorageMessage");
-  if(button&&message)autoStore={proof,execution,button,message};
+ let processing=null;
+ if(!archived&&execution?.event_no===10){
+  try{
+   const result=await client.rpc("dvk_my_test_delivery_processing_038");
+   if(!active())return;
+   if(!result.error&&validateProcessing(result.data))processing=result.data;
+  }catch{if(!active())return}
  }
+ if(!active())return;
+ el("orders").appendChild(render(data[0],execution,proof,processing));
+ el("orders").hidden=false;
  if(action){
   const registered=execution?.history[action.expectedNo-1]?.status===action.expectedStatus;
 
@@ -924,13 +849,13 @@ try{
    const matches=proof&&proof.receiver_name===action.receiver&&(proof.note??null)===action.note&&
     proof.signature_base64===action.signature&&proof.photo_count===action.photos.length&&
     proof.photos.every((p,i)=>p.image_base64===action.photos[i]);
-   if(matches)notice("Testaflevering geregistreerd. Afleverbewijs en "+proof.photo_count+" foto('s) gecontroleerd in de database.",false,true);
+   if(matches)notice("Testaflevering geregistreerd. Afleverbewijs en "+proof.photo_count+" foto('s) gecontroleerd in de database. De server verwerkt automatisch de afleverbon en testmail. Vernieuw voor de status.",false,true);
    else notice("De status Afgeleverd (test) is opgeslagen, maar het afleverbewijs kon niet volledig worden vergeleken. Vernieuw om het bewijs te controleren. Verstuur niet opnieuw.",true);
   }else if(registered)notice("Teststatus geregistreerd: "+stages[action.expectedNo-1].label+".",false,true);
   else notice("De actie is niet bevestigd. Controleer de weergegeven status voordat je opnieuw probeert.",true);
  }else if(!execution){
   notice("De opdracht is zichtbaar, maar de testuitvoering kon niet worden opgehaald.",true);
- }else if(!archived&&execution.event_no===10&&!proof){
+ }else if(supportsProof&&execution.event_no===10&&!proof){
   notice("De aflevering is geregistreerd, maar het afleverbewijs kon niet worden opgehaald. Vernieuw de pagina.",true);
  }else notice("");
 }catch(err){
@@ -938,7 +863,6 @@ try{
 }finally{
  if(active()){
   busy=false;el("refresh").disabled=false;
-  if(autoStore)void storeDeliveryPdf(autoStore.proof,autoStore.execution,autoStore.button,autoStore.message);
  }
 }
 }
@@ -981,7 +905,7 @@ await loadOrders();
 }catch{clear();notice("Het chauffeursportaal kon niet worden geladen. Vernieuw de pagina.",true)}
 }
 window.addEventListener("pagehide",()=>{
- userId=null;sequence++;busy=false;cancelStorageAttempt();clear();el("refresh").disabled=true;
+ userId=null;sequence++;busy=false;clear();el("refresh").disabled=true;
 });
 window.addEventListener("pageshow",event=>{
  if(event.persisted)window.location.reload();
