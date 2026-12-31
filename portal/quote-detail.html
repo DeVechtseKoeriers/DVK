@@ -510,7 +510,7 @@ const automaticPaymentQuotes = new Set(["DVK-2026-034", "DVK-2026-035", "DVK-202
 const planningTestQuotes = new Set(["DVK-2026-034", "DVK-2026-035", "DVK-2026-036", "DVK-2026-037", "DVK-2026-038"]);
 let transportOrderState = { phase: "idle", row: null };
 let transportOrderReadSequence = 0;
-const confirmationTestQuotes = new Set(["DVK-2026-035", "DVK-2026-036", "DVK-2026-037", "DVK-2026-038"]);
+const confirmationTestQuotes = new Set(["DVK-2026-034", "DVK-2026-035", "DVK-2026-036", "DVK-2026-037", "DVK-2026-038"]);
 let transportConfirmationState = { phase: "idle", row: null };
 let transportConfirmationBusy = false;
 let transportConfirmationLocked = false;
@@ -1002,13 +1002,13 @@ function isConfirmationTestQuote(q) {
 function canSendTransportConfirmation(q) {
     const order = transportOrderState.row;
     const payment = paymentState.row;
-    return isConfirmationTestQuote(q) && q.quote_number === "DVK-2026-035" && prepaidApproved(q) &&
+    return isConfirmationTestQuote(q) && ["DVK-2026-034", "DVK-2026-035"].includes(q.quote_number) && prepaidApproved(q) &&
         ["NL", "EN"].includes(q.language) &&
         !paymentBusy && !reviewBusy && !transportConfirmationBusy &&
         !transportConfirmationLocked &&
         transportOrderState.phase === "ready" &&
         order?.mode === "TEST" && order.status === "PLANNED" &&
-        order.quote_id === q.id && order.order_number === "DVK-TR-2026-035" &&
+        order.quote_id === q.id && order.order_number === q.quote_number.replace(/^DVK-/, "DVK-TR-") &&
         order.payment_method === "PREPAID" && order.shipment_id === null &&
         Boolean(order.scheduled_at) && !order.confirmed_at &&
         paymentState.phase === "ready" && payment?.mode === "TEST" &&
