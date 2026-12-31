@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+
 <html lang="nl">
 <head>
 <meta charset="UTF-8">
@@ -62,6 +63,7 @@ dialog .actions{justify-content:flex-end;margin-top:18px}
 @media(max-width:850px){header{padding:17px 20px}main{margin:20px auto;padding:0 12px}.panel{padding:16px}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics{gap:7px}.metric{padding:13px}.metric strong{font-size:22px}}
 @media(max-width:480px){.filters{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}.metric{display:flex;align-items:center;justify-content:space-between;gap:12px}.metric-label{margin:0}}
 </style>
+
 </head>
 <body>
 <header>
@@ -95,7 +97,7 @@ dialog .actions{justify-content:flex-end;margin-top:18px}
 <div id="tableWrap" class="table-scroll" tabindex="0" role="region" aria-label="Overzicht transportopdrachten" hidden>
 <table><thead><tr><th>Opdracht / offerte</th><th>Planning</th><th>Klant</th><th>Route</th><th>Betaling</th><th>Transportstatus</th><th>Chauffeur</th></tr></thead><tbody id="rows"></tbody></table>
 </div>
-<p class="help">Alleen bij bevestigde testopdracht DVK-TR-2026-037 kan nu een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens. De opgeslagen testafleverbon en de eenmalige, handmatige testmail naar het eigen DVK-mailadres zijn uitsluitend bij opdracht 037 beschikbaar voor een beheerder.</p>
+<p class="help">Alleen bij bevestigde testopdracht DVK-TR-2026-038 kan nu een testchauffeur worden toegewezen. Er vindt nog geen automatische capaciteitscontrole plaats. Tijden worden weergegeven in de tijdzone Europe/Amsterdam. Open de offerte via het opdrachtnummer voor de volledige gegevens. De opgeslagen testafleverbon en de eenmalige, handmatige testmail naar het eigen DVK-mailadres zijn uitsluitend bij opdracht 037 beschikbaar voor een beheerder.</p>
 </div>
 <dialog id="assignDialog" aria-labelledby="assignTitle">
 <h2 id="assignTitle">Testchauffeur toewijzen</h2>
@@ -120,7 +122,7 @@ let orders=[],allowed=false,loaded=false,busy=false,truncated=false,sequence=0,a
 let pdfTask=null,pdfState={kind:"idle",info:null,message:""};
 const pdfUrls=new Set();
 let drivers=[],driversReady=false,assignmentBusy=false,assignmentLocked=false,pendingOrderId=null;
-const assignmentTestOrder="DVK-TR-2026-037";
+const assignmentTestOrder="DVK-TR-2026-038";
 const PDF_ORDER="DVK-TR-2026-037";
 const PDF_NAME="DVK-TR-2026-037-afleverbon-TEST-v1.pdf";
 const PDF_FUNCTION="dvk-admin-test-delivery-pdf";
@@ -155,7 +157,7 @@ function canAssign(o){
 if(!allowed||!loaded||busy||assignmentBusy||assignmentLocked||!driversReady||testDrivers().length===0)return false;
 const q=related(o?.quote),p=related(o?.payment);
 return Boolean(o&&o.order_number===assignmentTestOrder&&o.mode==="TEST"&&o.status==="CONFIRMED"&&o.confirmed_at&&o.scheduled_at&&!o.driver_id&&o.shipment_id===null&&o.payment_method==="PREPAID"&&
-q&&q.id===o.quote_id&&q.quote_number==="DVK-2026-037"&&q.status==="GEACCEPTEERD"&&q.approval_status==="APPROVED"&&q.payment_method==="PREPAID"&&Number(q.total_incl_vat)>0&&
+q&&q.id===o.quote_id&&q.quote_number==="DVK-2026-038"&&q.status==="GEACCEPTEERD"&&q.approval_status==="APPROVED"&&q.payment_method==="PREPAID"&&Number(q.total_incl_vat)>0&&
 p&&p.id===o.payment_id&&p.quote_id===o.quote_id&&p.mode==="TEST"&&p.status==="PAID"&&p.currency==="EUR"&&p.paid_at&&Number(p.amount)===Number(q.total_incl_vat));
 }
 function openAssign(orderId){
@@ -604,8 +606,8 @@ truncated=collected.length>limit;orders=collected.slice(0,limit);loaded=true;
 }catch{
 if(allowed&&request===sequence){orders=[];loaded=false;render();notice("De planning kon niet worden opgehaald. Controleer je verbinding en toegangsrechten en klik op Vernieuwen.",true);}
 }finally{if(allowed&&request===sequence){
- busy=false;el("refresh").disabled=assignmentBusy;
- if(loaded){render();if(getPdfOrder()){void runPdfAction("status");void runMailAction("status")}}
+busy=false;el("refresh").disabled=assignmentBusy;
+if(loaded){render();if(getPdfOrder()){void runPdfAction("status");void runMailAction("status")}}
 }}
 }
 el("search").addEventListener("input",render);
@@ -628,11 +630,12 @@ await loadOrders();
 }catch{el("sessionNotice").className="notice error";el("sessionNotice").textContent="Het portaal kon niet worden geladen. Vernieuw de pagina."}
 }
 window.addEventListener("pagehide",()=>{
- allowed=false;loaded=false;busy=false;adminId=null;sequence++;resetPdfState();resetMailState();revokePdfUrls();
- orders=[];drivers=[];el("rows").replaceChildren();el("page").hidden=true;
+allowed=false;loaded=false;busy=false;adminId=null;sequence++;resetPdfState();resetMailState();revokePdfUrls();
+orders=[];drivers=[];el("rows").replaceChildren();el("page").hidden=true;
 });
 window.addEventListener("pageshow",event=>{if(event.persisted)window.location.reload()});
 start();
 </script>
+
 </body>
 </html>
