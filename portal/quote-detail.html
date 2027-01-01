@@ -1057,9 +1057,10 @@ const TEST_DRIVER_034 = "2d583130-2d4c-4cbe-aa99-e0f41138ab95";
 let assignDriverBusy = false;
 function canAssignTestDriver(q) {
     const o = transportOrderState.row, p = paymentState.row, m = transportConfirmationState.row;
-    return !!quoteAdminId && q?.id === currentQuote?.id && q?.quote_number === "DVK-2026-034" &&
+    return !!quoteAdminId && q?.id === currentQuote?.id && ["DVK-2026-033", "DVK-2026-034"].includes(q?.quote_number) &&
+        typeof q.customer_email === "string" && q.customer_email.trim().toLowerCase() === "info@devechtsekoeriers.nl" &&
         prepaidApproved(q) && validPaymentAmount(q) && !assignDriverBusy && !paymentBusy && !reviewBusy && !transportConfirmationBusy &&
-        transportOrderState.phase === "ready" && o?.mode === "TEST" && o.order_number === "DVK-TR-2026-034" &&
+        transportOrderState.phase === "ready" && o?.mode === "TEST" && o.order_number === q.quote_number.replace(/^DVK-/, "DVK-TR-") &&
         o.quote_id === q.id && o.status === "CONFIRMED" && !!o.confirmed_at && !!o.scheduled_at &&
         o.shipment_id === null && o.driver_id === null && o.payment_method === "PREPAID" &&
         paymentState.phase === "ready" && p?.mode === "TEST" && p.status === "PAID" && p.id === o.payment_id &&
@@ -1068,7 +1069,9 @@ function canAssignTestDriver(q) {
 }
 el("assignTestDriverButton").addEventListener("click", async () => {
     const q = currentQuote, owner = quoteAdminId, seq = transportOrderReadSequence;
-    if (!canAssignTestDriver(q) || !window.confirm("Testchauffeur toewijzen aan DVK-TR-2026-034? Er wordt geen e-mail verzonden.")) return;
+    if (!canAssignTestDriver(q)) return;
+    const targetOrder = transportOrderState.row.order_number;
+    if (!window.confirm("Testchauffeur toewijzen aan " + targetOrder + "? Er wordt geen e-mail verzonden.")) return;
     assignDriverBusy = true;
     renderTransportOrder(q);
     transportConfirmationNotice("Testchauffeur toewijzen…");
@@ -1078,10 +1081,10 @@ el("assignTestDriverButton").addEventListener("click", async () => {
         if (!active()) return;
         if (authError || auth?.user?.id !== owner || auth.user.app_metadata?.dvk_role !== "ADMIN") throw new Error("AUTH");
         const { data, error } = await client.rpc("dvk_assign_test_driver", {
-            p_order_number: "DVK-TR-2026-034", p_driver_id: TEST_DRIVER_034
+            p_order_number: targetOrder, p_driver_id: TEST_DRIVER_034
         });
         if (!active()) return;
-        if (error || data?.success !== true || data.mode !== "TEST" || data.order_number !== "DVK-TR-2026-034" || data.driver_id !== TEST_DRIVER_034) throw new Error("ASSIGN");
+        if (error || data?.success !== true || data.mode !== "TEST" || data.order_number !== targetOrder || data.driver_id !== TEST_DRIVER_034) throw new Error("ASSIGN");
         await loadTransportOrder(q);
         if (quoteAdminId === owner && currentQuote?.id === q.id) {
             transportConfirmationNotice(transportOrderState.row?.driver_id === TEST_DRIVER_034 ? "Testchauffeur toegewezen." : "Toewijzing nog niet bevestigd in de planning. Vernieuw de planning.");
@@ -1129,7 +1132,7 @@ function renderTransportOrder(q) {
         return;
     }
     help.textContent = "Uitsluitend administratieve testplanning. Geen echte reservering, geen definitieve klantbevestiging en geen opdracht in het chauffeursportaal. Capaciteit wordt nog niet automatisch gecontroleerd.";
-    if (q.quote_number === "DVK-2026-034") {
+    if (["DVK-2026-033", "DVK-2026-034"].includes(q.quote_number)) {
         help.textContent = "Uitsluitend testplanning. Geen echte reservering of definitieve klantbevestiging. Testchauffeurstoewijzing is mogelijk na bevestiging. Capaciteit wordt nog niet automatisch gecontroleerd.";
     }
     if (isConfirmationTestQuote(q)) {
