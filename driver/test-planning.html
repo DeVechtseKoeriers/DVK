@@ -102,7 +102,8 @@ h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
 </div>
 <p class="description">Alleen jouw toegewezen testtransporten. Dit overzicht reserveert geen echte rit en wordt niet meegenomen in de bestaande routeplanner.</p>
 <nav class="test-nav" aria-label="Testopdracht kiezen">
-<a id="test034" class="button" href="/DVK/driver/test-planning.html">DVK-TR-2026-034</a>
+<a id="test033" class="button" href="/DVK/driver/test-planning.html">DVK-TR-2026-033</a>
+<a id="test034" class="button" href="/DVK/driver/test-planning.html?test=034">DVK-TR-2026-034 (archief)</a>
 <a id="test038" class="button" href="/DVK/driver/test-planning.html?test=038">DVK-TR-2026-038 (archief)</a>
 <a id="test037" class="button" href="/DVK/driver/test-planning.html?test=037">DVK-TR-2026-037 (archief)</a>
 <a id="test036" class="button" href="/DVK/driver/test-planning.html?test=036">DVK-TR-2026-036 (archief)</a>
@@ -119,9 +120,12 @@ const client=window.supabaseClient;
 const zone="Europe/Amsterdam";
 let userId=null,busy=false,sequence=0,activeOrder=null,writeBlocked=false;
 const requestedTest=new URLSearchParams(location.search).get("test");
-const testNumber=["034","036","037","038"].includes(requestedTest)?requestedTest:"034";
-const isV2=testNumber==="034";
-const archived=!isV2;
+const testNumber=["033","034","036","037","038"].includes(requestedTest)?requestedTest:"033";
+const isV2=["033","034"].includes(testNumber);
+const archived=testNumber!=="033";
+// De definitieve aflevering van 033 blijft geblokkeerd totdat
+// ook de serverworker en afleverfunctie voor deze pilot zijn ingericht.
+const deliveryEnabled=false;
 const supportsProof=testNumber!=="036";
 const pilot="DVK-TR-2026-"+testNumber;
 const quoteNumber="DVK-2026-"+testNumber;
@@ -636,8 +640,12 @@ function renderExecution(e,proof,processing){
  if(writeBlocked&&!archived&&!delivered){
   panel.appendChild(node("p","De vorige actie kon niet worden bevestigd. Vernieuw de opdracht eerst om de actuele databasepositie te controleren.","delivery-error"));
  }else if(e.event_no===last-1&&!archived){
-  panel.appendChild(node("p","De testchauffeur is aangekomen. Bevestig de aflevering met een fictieve ontvanger en testhandtekening. De server verwerkt daarna de PDF en de testmail naar het eigen DVK-mailadres zodra de automatische planning is ingeschakeld.","help"));
-  panel.appendChild(renderDeliveryForm(e));
+  if(deliveryEnabled){
+   panel.appendChild(node("p","De testchauffeur is aangekomen. Bevestig de aflevering met een fictieve ontvanger en testhandtekening. De server verwerkt daarna de PDF en de testmail naar het eigen DVK-mailadres.","help"));
+   panel.appendChild(renderDeliveryForm(e));
+  }else{
+   panel.appendChild(node("p","De testchauffeur is aangekomen. De laatste afleverstap wordt beschikbaar zodra de automatische afleververwerking voor dit testtransport gereed is.","help"));
+  }
  }else if(delivered){
   panel.appendChild(node("p","De testaflevering is geregistreerd op "+eventDate(e.history[last-1].recorded_at)+". Er is geen echte zending of aflevering bevestigd.","help"));
   if(isV2){
@@ -835,7 +843,7 @@ function renderDeliveryForm(snapshot){
 }
 
 async function confirmTestDelivery(snapshot,receiver,note,signature,photos){
- if(!isV2||archived||writeBlocked||!Array.isArray(photos)||photos.length>2||!photos.every(validJpegBase64))return;
+ if(!deliveryEnabled||!isV2||archived||writeBlocked||!Array.isArray(photos)||photos.length>2||!photos.every(validJpegBase64))return;
  if(!userId||busy||!validateExecution(snapshot)||snapshot.event_no!==snapshot.stage_count-1||
     snapshot.status!=="ARRIVED_DELIVERY"||snapshot.next_status!=="DELIVERED_TEST")return;
  const owner=userId,request=++sequence;
@@ -906,7 +914,7 @@ for(const a of extras(o.extra_addresses))stop(route,i++,"Extra adres",a);
 stop(route,i,"Bezorgen",o.delivery_address);
 const details=node("div");
 field(details,"Bijzonderheden",o.special_instructions);
-const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. De automatische afleverbon en testmail worden uitsluitend voor deze testopdracht verwerkt. Echte ritten en GPS-controle zijn niet gekoppeld. De afleverfoto’s blijven afgeschermd; deze opdracht heeft nog geen eigen openbare testtrackingcode.","help");
+const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. De klant kan de geregistreerde teststatus via de persoonlijke trackinglink volgen. Echte ritten en GPS-controle zijn niet gekoppeld. De definitieve aflevering is voorlopig geblokkeerd.","help");
 card.append(header,renderExecution(e,proof,processing),grid,route,details,renderHistory(e),help);return card;
 }
 function clear(){
@@ -924,16 +932,16 @@ async function loadOrders(action=null){
  busy=true;activeOrder=null;clear();el("refresh").disabled=true;
  notice("Jouw testtransporten worden opgehaald…");
  try{
-  // 034 uses the central list, which can return multiple assigned orders.
-  // Archived orders keep their existing isolated, read-only RPCs.
+  // 033/034 use the central list and V2 read RPCs.
+  // 036/037/038 retain their existing isolated read-only RPCs.
   const {data,error}=await client.rpc("dvk_my_test_transport_orders"+rpcSuffix);
   if(!active())return;
   if(error||!Array.isArray(data))throw new Error("Niet beschikbaar");
   let selected;
   if(isV2){
-   const allowed=new Set(["034","036","037","038"].map(n=>"DVK-TR-2026-"+n));
+   const allowed=new Set(["033","034","036","037","038"].map(n=>"DVK-TR-2026-"+n));
    const unique=new Set();
-   if(data.length>4||data.some(row=>!row||!allowed.has(row.order_number)||
+   if(data.length>5||data.some(row=>!row||!allowed.has(row.order_number)||
       row.quote_number!==row.order_number.replace("DVK-TR-","DVK-")||
       row.transport_status!=="CONFIRMED"||unique.has(row.order_number)||!unique.add(row.order_number)))throw new Error("Onverwachte opdracht");
    selected=data.filter(row=>row.order_number===pilot);
