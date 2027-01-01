@@ -200,7 +200,7 @@
     (() => {
       "use strict";
 
-      const STAGES = [
+      const STAGE_LABELS = [
         ["READY", "Gereed voor uitvoering", "Het testtransport staat klaar voor uitvoering."],
         ["EN_ROUTE_PICKUP", "Onderweg naar ophaaladres", "De testchauffeur is onderweg naar het eerste adres."],
         ["ARRIVED_PICKUP", "Aangekomen bij ophaaladres", "De aankomst bij het ophaaladres is als test geregistreerd."],
@@ -212,6 +212,39 @@
         ["ARRIVED_DELIVERY", "Aangekomen bij bezorgadres", "De aankomst is als test geregistreerd. De zending is nog niet als afgeleverd bevestigd."],
         ["DELIVERED_TEST", "Afgeleverd (test)", "De testaflevering is geregistreerd. Dit is geen bewijs van een echte levering."]
       ];
+      // Het routeplan wordt per testtransport opgebouwd: 7 vaste stappen
+      // en 3 extra stappen per tussenstop, in dezelfde volgorde als de RPC.
+      const LABELS = new Map(STAGE_LABELS.map(([id, title, detail]) =>
+        [id, { title, detail }]
+      ));
+
+      function buildPlan(extraCount) {
+        if (!Number.isInteger(extraCount) || extraCount < 0 || extraCount > 100) return null;
+        const plan = [];
+        const add = (status, extraNo = null) => {
+          const label = LABELS.get(status);
+          plan.push({
+            status,
+            extraNo,
+            title: label.title + (extraNo === null ? "" : " " + extraNo),
+            detail: label.detail
+          });
+        };
+        add("READY");
+        add("EN_ROUTE_PICKUP");
+        add("ARRIVED_PICKUP");
+        add("PICKED_UP");
+        for (let i = 1; i <= extraCount; i++) {
+          add("EN_ROUTE_EXTRA", i);
+          add("ARRIVED_EXTRA", i);
+          add("EXTRA_STOP_COMPLETED", i);
+        }
+        add("EN_ROUTE_DELIVERY");
+        add("ARRIVED_DELIVERY");
+        add("DELIVERED_TEST");
+        return plan;
+      }
+
       const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const FORMATTER = new Intl.DateTimeFormat("nl-NL", {
         timeZone: "Europe/Amsterdam",
@@ -261,34 +294,47 @@
         return typeof value === "string" && Number.isFinite(Date.parse(value));
       }
 
-      function validate(data) {
-        if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+      // De server bepaalt het aantal stappen. We tonen alleen een consistent
+      // TEST-resultaat en uitsluitend de publieke velden die hieronder nodig zijn.
+      function validatedPlan(data) {
+        if (!data || typeof data !== "object" || Array.isArray(data)) return null;
         if (data.mode !== "TEST" ||
             typeof data.order_number !== "string" ||
-            !/^DVK-TR-\d{4}-\d+$/.test(data.order_number)) return false;
+            !/^DVK-TR-\d{4}-\d+$/.test(data.order_number)) return null;
+        const plan = buildPlan(data.extra_address_count);
+        if (!plan || data.stage_count !== plan.length) return null;
         const n = data.event_no;
-        if (!Number.isInteger(n) || n < 1 || n > STAGES.length) return false;
-        if (data.status !== STAGES[n - 1][0] || !validDate(data.updated_at)) return false;
-        if (!Array.isArray(data.history) || data.history.length !== n) return false;
-        return data.history.every((event, index) =>
-          event && event.event_no === index + 1 &&
-          event.status === STAGES[index][0] &&
-          validDate(event.recorded_at)
-        );
+        if (!Number.isInteger(n) || n < 1 || n > plan.length) return null;
+        if (data.status !== plan[n - 1].status || !validDate(data.updated_at)) return null;
+        if (!Array.isArray(data.history) || data.history.length !== n) return null;
+        let previous = -Infinity;
+        for (let index = 0; index < n; index++) {
+          const event = data.history[index];
+          const stage = plan[index];
+          if (!event || event.event_no !== index + 1 ||
+              event.status !== stage.status ||
+              event.extra_address_no !== stage.extraNo ||
+              !validDate(event.recorded_at)) return null;
+          const timestamp = Date.parse(event.recorded_at);
+          if (timestamp < previous) return null;
+          previous = timestamp;
+        }
+        if (previous !== Date.parse(data.updated_at)) return null;
+        return plan;
       }
 
       function timeText(value) {
         return FORMATTER.format(new Date(value));
       }
 
-      function display(data) {
+      function display(data, plan) {
         const n = data.event_no;
-        const stage = STAGES[n - 1];
+        const stage = plan[n - 1];
         $("orderTitle").textContent = data.order_number;
-        $("currentStatus").textContent = stage[1];
-        $("statusDetail").textContent = stage[2];
-        $("progressFill").style.width = (100 * n / STAGES.length) + "%";
-        $("progressText").textContent = n + " van " + STAGES.length + " teststappen geregistreerd";
+        $("currentStatus").textContent = stage.title;
+        $("statusDetail").textContent = stage.detail;
+        $("progressFill").style.width = (100 * n / plan.length) + "%";
+        $("progressText").textContent = n + " van " + plan.length + " teststappen geregistreerd";
         $("lastUpdated").textContent = "Laatste statuswijziging: " + timeText(data.updated_at);
 
         const timeline = $("timeline");
@@ -301,7 +347,7 @@
           const content = document.createElement("div");
           const title = document.createElement("span");
           title.className = "event-title";
-          title.textContent = STAGES[index][1];
+          title.textContent = plan[index].title;
           const time = document.createElement("time");
           time.className = "event-time";
           time.dateTime = event.recorded_at;
@@ -348,7 +394,7 @@
         const controller = new AbortController();
         activeController = controller;
         try {
-          let request = client.rpc("dvk_lookup_test_tracking", { p_token: code });
+          let request = client.rpc("dvk_lookup_test_tracking_v2", { p_token: code });
           if (typeof request.abortSignal === "function") {
             request = request.abortSignal(controller.signal);
           }
@@ -370,11 +416,12 @@
             setMessage("Geen testtransport gevonden. Controleer of de code juist en nog geldig is.", "error");
             return;
           }
-          if (!validate(response.data)) {
+          const plan = validatedPlan(response.data);
+          if (!plan) {
             setMessage("De ontvangen teststatus kan niet veilig worden weergegeven.", "error");
             return;
           }
-          display(response.data);
+          display(response.data, plan);
           setMessage("Testtransport gevonden.", "success");
         } catch {
           if (generation === requestGeneration) {
