@@ -123,9 +123,8 @@ const requestedTest=new URLSearchParams(location.search).get("test");
 const testNumber=["033","034","036","037","038"].includes(requestedTest)?requestedTest:"033";
 const isV2=["033","034"].includes(testNumber);
 const archived=testNumber!=="033";
-// De definitieve aflevering van 033 blijft geblokkeerd totdat
-// ook de serverworker en afleverfunctie voor deze pilot zijn ingericht.
-const deliveryEnabled=false;
+// Centrale TEST-afleververwerking is vrijgegeven voor pilot 033.
+const deliveryEnabled=testNumber==="033";
 const supportsProof=testNumber!=="036";
 const pilot="DVK-TR-2026-"+testNumber;
 const quoteNumber="DVK-2026-"+testNumber;
@@ -914,7 +913,7 @@ for(const a of extras(o.extra_addresses))stop(route,i++,"Extra adres",a);
 stop(route,i,"Bezorgen",o.delivery_address);
 const details=node("div");
 field(details,"Bijzonderheden",o.special_instructions);
-const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. De klant kan de geregistreerde teststatus via de persoonlijke trackinglink volgen. Echte ritten en GPS-controle zijn niet gekoppeld. De definitieve aflevering is voorlopig geblokkeerd.","help");
+const help=node("p",archived?"Afgeronde administratieve testopdracht (alleen-lezen).":"Administratieve testopdracht. De klant kan de geregistreerde teststatus via de persoonlijke trackinglink volgen. Echte ritten en GPS-controle zijn niet gekoppeld. De testafleverbon en testmail worden centraal verwerkt.","help");
 card.append(header,renderExecution(e,proof,processing),grid,route,details,renderHistory(e),help);return card;
 }
 function clear(){
