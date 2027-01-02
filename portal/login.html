@@ -3,9 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+  <meta name="referrer" content="no-referrer">
   <title>Inloggen | DVK Transport Management</title>
-
   <style>
     :root {
       --primary: #172b42;
@@ -15,11 +14,8 @@
       --muted: #64748b;
       --border: #dce3eb;
     }
-
-    * {
-      box-sizing: border-box;
-    }
-
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       min-height: 100vh;
@@ -31,12 +27,7 @@
       justify-content: center;
       padding: 24px;
     }
-
-    .login-container {
-      width: 100%;
-      max-width: 440px;
-    }
-
+    .login-container { width: 100%; max-width: 440px; }
     .brand {
       background: var(--primary);
       color: white;
@@ -44,53 +35,21 @@
       padding: 35px 20px;
       border-radius: 12px 12px 0 0;
     }
-
-    .brand-logo {
-      font-size: 46px;
-      font-weight: 800;
-      letter-spacing: 5px;
-      margin-bottom: 12px;
-    }
-
-    .brand-name {
-      font-size: 15px;
-      font-weight: bold;
-      letter-spacing: 1.5px;
-    }
-
-    .brand-subtitle {
-      font-size: 13px;
-      color: #cbd5e1;
-      margin-top: 8px;
-    }
-
+    .brand-logo { font-size: 46px; font-weight: 800; letter-spacing: 5px; margin-bottom: 12px; }
+    .brand-name { font-size: 15px; font-weight: bold; letter-spacing: 1.5px; }
+    .brand-subtitle { font-size: 13px; color: #cbd5e1; margin-top: 8px; }
     .login-card {
       background: white;
       padding: 32px;
       border-radius: 0 0 12px 12px;
       box-shadow: 0 12px 35px rgba(23,43,66,.10);
     }
-
-    h1 {
-      font-size: 25px;
-      margin: 0 0 8px;
-    }
-
-    .intro {
-      color: var(--muted);
-      font-size: 14px;
-      margin: 0 0 28px;
-      line-height: 1.5;
-    }
-
-    label {
-      display: block;
-      font-size: 13px;
-      font-weight: bold;
-      margin-bottom: 8px;
-    }
-
-    input {
+    h1 { font-size: 25px; margin: 0 0 8px; }
+    .intro, .help { color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .intro { margin: 0 0 28px; }
+    .help { margin: 0 0 16px; }
+    label { display: block; font-size: 13px; font-weight: bold; margin-bottom: 8px; }
+    input, select {
       width: 100%;
       padding: 13px 14px;
       border: 1px solid var(--border);
@@ -99,14 +58,11 @@
       margin-bottom: 20px;
       background: #fff;
       color: var(--text);
-      outline: none;
     }
-
-    input:focus {
-      border-color: #426b94;
-      box-shadow: 0 0 0 3px rgba(66,107,148,.12);
+    input:focus, select:focus, button:focus-visible, summary:focus-visible {
+      outline: 2px solid #426b94;
+      outline-offset: 2px;
     }
-
     button {
       width: 100%;
       border: none;
@@ -119,31 +75,49 @@
       cursor: pointer;
       transition: background .2s;
     }
-
-    button:hover {
-      background: var(--primary-hover);
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: .65; cursor: wait; }
+    .secondary {
+      background: #e8edf2;
+      color: var(--text);
+      margin-top: 12px;
     }
-
-    button:disabled {
-      opacity: .65;
-      cursor: wait;
+    .secondary:hover { background: #dce3eb; }
+    .qr-area { text-align: center; margin: 0 0 22px; }
+    #qrCode {
+      display: block;
+      width: 220px;
+      height: 220px;
+      max-width: 100%;
+      object-fit: contain;
+      background: white;
+      border: 1px solid var(--border);
+      padding: 6px;
+      border-radius: 8px;
+      margin: 0 auto 12px;
     }
-
-    #msg {
+    details {
+      text-align: left;
       font-size: 13px;
+      color: var(--muted);
       line-height: 1.5;
-      text-align: center;
-      margin: 15px 0 0;
     }
-
-    #msg.error {
-      color: #b91c1c;
+    summary { cursor: pointer; color: var(--primary); }
+    #manualKey {
+      display: block;
+      font-family: monospace;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      padding: 10px;
+      border-radius: 6px;
+      margin: 8px 0;
     }
-
-    #msg.success {
-      color: #15803d;
-    }
-
+    #otp { letter-spacing: 4px; font-size: 21px; text-align: center; }
+    #msg { font-size: 13px; line-height: 1.5; text-align: center; margin: 15px 0 0; }
+    #msg.error { color: #b91c1c; }
+    #msg.success { color: #15803d; }
     .security {
       text-align: center;
       color: var(--muted);
@@ -152,181 +126,391 @@
       margin-top: 24px;
       padding-top: 20px;
     }
-
-    footer {
-      text-align: center;
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 24px;
-      line-height: 1.8;
-    }
-
+    footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 24px; line-height: 1.8; }
     @media (max-width: 480px) {
-      body {
-        padding: 16px;
-      }
-
-      .login-card {
-        padding: 25px;
-      }
-
-      .brand {
-        padding: 28px 15px;
-      }
+      body { padding: 16px; }
+      .login-card { padding: 25px; }
+      .brand { padding: 28px 15px; }
     }
   </style>
 </head>
-
 <body>
-
   <main class="login-container">
-
     <header class="brand">
       <div class="brand-logo">DVK</div>
       <div class="brand-name">DE VECHTSE KOERIERS</div>
-      <div class="brand-subtitle">
-        Transport Management Systeem
-      </div>
+      <div class="brand-subtitle">Transport Management Systeem</div>
     </header>
 
     <section class="login-card">
-
-      <h1>Welkom terug</h1>
-
-      <p class="intro">
-        Log in op het DVK-portaal om uw
-        transportactiviteiten te beheren.
-      </p>
-
-      <form id="loginForm">
-
-        <label for="email">E-mailadres</label>
-
-        <input
-          id="email"
-          type="email"
-          placeholder="Uw e-mailadres"
-          autocomplete="username"
-          required
-        >
-
-        <label for="password">Wachtwoord</label>
-
-        <input
-          id="password"
-          type="password"
-          placeholder="Uw wachtwoord"
-          autocomplete="current-password"
-          required
-        >
-
-        <button id="btnLogin" type="submit">
-          Inloggen
-        </button>
-
-        <p id="msg" role="status" aria-live="polite"></p>
-
-      </form>
-
-      <div class="security">
-        &#128274; Beveiligde toegang tot het DVK-portaal
+      <div id="passwordPanel">
+        <h1>Welkom terug</h1>
+        <p class="intro">Log in op het DVK-portaal om uw transportactiviteiten te beheren.</p>
+        <form id="loginForm">
+          <label for="email">E-mailadres</label>
+          <input id="email" type="email" placeholder="Uw e-mailadres" autocomplete="username" required>
+          <label for="password">Wachtwoord</label>
+          <input id="password" type="password" placeholder="Uw wachtwoord" autocomplete="current-password" required>
+          <button id="btnLogin" type="submit">Inloggen</button>
+        </form>
       </div>
 
+      <div id="setupPanel" hidden>
+        <h1>Authenticator koppelen</h1>
+        <p class="intro">Beveilig uw beheerdersaccount met een authenticator-app, bijvoorbeeld Google Authenticator of Microsoft Authenticator.</p>
+        <p class="help">U krijgt een persoonlijke QR-code. Voeg deze toe aan uw eigen authenticator-app. Deel de QR-code of instelsleutel nooit met anderen.</p>
+        <button id="btnSetup" type="button">Authenticator instellen</button>
+      </div>
+
+      <div id="verifyPanel" hidden>
+        <h1 id="verifyHeading">Tweestapsverificatie</h1>
+        <p class="intro" id="verifyIntro">Voer de zescijferige code uit uw authenticator-app in.</p>
+        <div id="enrollArea" class="qr-area" hidden>
+          <img id="qrCode" alt="Persoonlijke QR-code voor de authenticator-app" referrerpolicy="no-referrer" hidden>
+          <details id="manualDetails" hidden>
+            <summary>QR-code niet scannen? Handmatig koppelen</summary>
+            <p>Gebruik deze instelsleutel voor een tijdgebaseerde verificatiecode (TOTP). Houd de sleutel privé.</p>
+            <code id="manualKey"></code>
+          </details>
+        </div>
+        <form id="verifyForm">
+          <div id="factorRow" hidden>
+            <label for="factorSelect">Authenticator</label>
+            <select id="factorSelect"></select>
+          </div>
+          <label for="otp">Verificatiecode</label>
+          <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code"
+                 maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>
+          <button id="btnVerify" type="submit">Verifiëren</button>
+        </form>
+      </div>
+
+      <button id="btnCancel" class="secondary" type="button" hidden>Terug naar inloggen</button>
+      <p id="msg" role="status" aria-live="polite"></p>
+      <div class="security">&#128274; Beveiligde toegang tot het DVK-portaal</div>
     </section>
 
-    <footer>
-      &copy; <span id="year"></span> De Vechtse Koeriers
-      <br>
-      Transport Management Systeem
-    </footer>
-
+    <footer>&copy; <span id="year"></span> De Vechtse Koeriers<br>Transport Management Systeem</footer>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/DVK/public/js/supabase-config.js?v=2"></script>
-
   <script>
-    const form = document.getElementById("loginForm");
-    const btn = document.getElementById("btnLogin");
-    const msg = document.getElementById("msg");
+    "use strict";
 
-    document.getElementById("year").textContent =
-      new Date().getFullYear();
+    const el = (id) => document.getElementById(id);
+    const client = window.supabaseClient;
+    const TARGET = "/DVK/portal/index.html";
+    const mfa = client?.auth?.mfa;
+    // Geen OTP, instelsleutel, QR-code of sessietoken opslaan buiten de Supabase SDK.
+    let busy = false;
+    let adminId = null;
+    let enrollmentId = null;
+    let factorIds = new Set();
+    let mode = "password";
+
+    el("year").textContent = new Date().getFullYear();
 
     function showMessage(text, type = "") {
-      msg.textContent = text;
-      msg.className = type;
+      el("msg").textContent = text;
+      el("msg").className = type;
     }
 
-    form.addEventListener("submit", async (event) => {
+    function setBusy(value) {
+      busy = value;
+      for (const id of ["email", "password", "btnLogin", "btnSetup", "factorSelect", "otp", "btnVerify", "btnCancel"]) {
+        el(id).disabled = value;
+      }
+      el("btnLogin").textContent = value && mode === "password" ? "Bezig met inloggen..." : "Inloggen";
+      el("btnVerify").textContent = value && mode === "verify" ? "Bezig met verifiëren..." : "Verifiëren";
+    }
+
+    function clearEnrollment() {
+      enrollmentId = null;
+      el("qrCode").removeAttribute("src");
+      el("qrCode").hidden = true;
+      el("manualKey").textContent = "";
+      el("manualDetails").open = false;
+      el("manualDetails").hidden = true;
+      el("enrollArea").hidden = true;
+      el("otp").value = "";
+    }
+
+    function showPanel(next) {
+      mode = next;
+      el("passwordPanel").hidden = next !== "password";
+      el("setupPanel").hidden = next !== "setup";
+      el("verifyPanel").hidden = next !== "verify";
+      el("btnCancel").hidden = next === "password";
+      if (next === "password") {
+        clearEnrollment();
+        factorIds.clear();
+        el("factorSelect").replaceChildren();
+        el("factorRow").hidden = true;
+        el("password").value = "";
+      }
+    }
+
+    async function signOutLocal() {
+      // Lokale sessie beëindigen; bestaande andere apparaten niet onnodig afmelden.
+      if (client?.auth) {
+        try {
+          const result = await client.auth.signOut({ scope: "local" });
+          return !result?.error;
+        } catch { return false; }
+      }
+      return false;
+    }
+
+    async function resetLogin(message, type = "error") {
+      adminId = null;
+      clearEnrollment();
+      const signedOut = await signOutLocal();
+      showPanel("password");
+      showMessage(signedOut ? message : message + " Vernieuw indien nodig de pagina.", type);
+    }
+
+    async function requireAdmin() {
+      if (!adminId || !client || !mfa) return false;
+      // getUser vraagt de Auth-server om de actuele geauthenticeerde gebruiker.
+      const result = await client.auth.getUser();
+      return !result.error && result.data?.user?.id === adminId &&
+        result.data.user.app_metadata?.dvk_role === "ADMIN";
+    }
+
+    async function assuranceLevel() {
+      const result = await mfa.getAuthenticatorAssuranceLevel();
+      if (result.error || !result.data) throw new Error("AAL_UNAVAILABLE");
+      return result.data;
+    }
+
+    async function verifiedFactors() {
+      const result = await mfa.listFactors();
+      if (result.error || !Array.isArray(result.data?.all) || !Array.isArray(result.data?.totp)) {
+        throw new Error("FACTORS_UNAVAILABLE");
+      }
+      const all = result.data.all.filter(f => f?.status === "verified");
+      const totp = result.data.totp.filter(f => f?.status === "verified" && f.factor_type === "totp" &&
+        typeof f.id === "string" && f.id.length > 0);
+      return { all, totp };
+    }
+
+    async function finishIfAal2() {
+      if (!(await requireAdmin())) {
+        await resetLogin("U heeft geen toegang tot het beheerdersportaal.");
+        return false;
+      }
+      const level = await assuranceLevel();
+      // Enkel redirect als de actuele Supabase-sessie daadwerkelijk AAL2 heeft.
+      if (level.currentLevel !== "aal2" || level.nextLevel !== "aal2") return false;
+      clearEnrollment();
+      factorIds.clear();
+      el("factorSelect").replaceChildren();
+      el("password").value = "";
+      showMessage("Succesvol geverifieerd.", "success");
+      window.location.replace(TARGET);
+      return true;
+    }
+
+    function renderKnownFactors(factors) {
+      clearEnrollment();
+      factorIds = new Set(factors.map(f => f.id));
+      el("factorSelect").replaceChildren();
+      factors.forEach((f, index) => {
+        const opt = document.createElement("option");
+        opt.value = f.id;
+        opt.textContent = typeof f.friendly_name === "string" && f.friendly_name.trim() ?
+          f.friendly_name.slice(0, 100) : "Authenticator " + (index + 1);
+        el("factorSelect").appendChild(opt);
+      });
+      el("factorSelect").value = factors[0].id;
+      el("factorRow").hidden = factors.length < 2;
+      el("verifyHeading").textContent = "Tweestapsverificatie";
+      el("verifyIntro").textContent = "Voer de zescijferige code uit uw authenticator-app in.";
+      showPanel("verify");
+      el("otp").focus();
+    }
+
+    async function selectNextStep() {
+      if (!(await requireAdmin())) {
+        await resetLogin("U heeft geen toegang tot het beheerdersportaal.");
+        return;
+      }
+      const level = await assuranceLevel();
+      if (level.currentLevel === "aal2" && level.nextLevel === "aal2") {
+        if (await finishIfAal2()) return;
+        if (!adminId) return;
+      }
+      const factors = await verifiedFactors();
+      if (factors.totp.length > 0) {
+        renderKnownFactors(factors.totp);
+      } else if (factors.all.length > 0 || level.nextLevel === "aal2") {
+        // Geen nieuwe factor aanmaken om een bestaande geverifieerde factor te omzeilen.
+        await resetLogin("Er is al een verificatiemethode ingesteld die deze pagina niet kan gebruiken. Neem contact op met de beheerder.");
+      } else {
+        showPanel("setup");
+        el("btnSetup").focus();
+      }
+    }
+
+    el("loginForm").addEventListener("submit", async (event) => {
       event.preventDefault();
-
-      btn.disabled = true;
-      btn.textContent = "Bezig met inloggen...";
-
+      if (busy) return;
+      setBusy(true);
       showMessage("");
-
       try {
-        const client = window.supabaseClient;
-
-        if (!client) {
-          throw new Error("Verbinding niet beschikbaar");
-        }
-
-        const email =
-          document.getElementById("email").value.trim();
-
-        const password =
-          document.getElementById("password").value;
-
-        const { data, error } =
-          await client.auth.signInWithPassword({
-            email,
-            password
-          });
-
-        if (error || !data.user) {
-          showMessage(
-            "Inloggen mislukt. Controleer uw gegevens.",
-            "error"
-          );
+        if (!client || !mfa) {
+          showMessage("Verbinding niet beschikbaar. Vernieuw de pagina.", "error");
           return;
         }
-
-        const role = data.user.app_metadata?.dvk_role;
-
-        if (role !== "ADMIN") {
-          await client.auth.signOut();
-
-          showMessage(
-            "U heeft geen toegang tot het beheerdersportaal.",
-            "error"
-          );
-
+        const email = el("email").value.trim();
+        const password = el("password").value;
+        const result = await client.auth.signInWithPassword({ email, password });
+        el("password").value = "";
+        if (result.error || !result.data?.user || !result.data?.session) {
+          showMessage("Inloggen mislukt. Controleer uw gegevens.", "error");
           return;
         }
-
-        showMessage(
-          "Succesvol ingelogd.",
-          "success"
-        );
-
-        window.location.replace("/DVK/portal/index.html");
-
-      } catch (error) {
-        console.error(error);
-
-        showMessage(
-          "Er is een verbindingsprobleem. Probeer het opnieuw.",
-          "error"
-        );
-
+        if (result.data.user.app_metadata?.dvk_role !== "ADMIN") {
+          await resetLogin("U heeft geen toegang tot het beheerdersportaal.");
+          return;
+        }
+        adminId = result.data.user.id;
+        await selectNextStep();
+      } catch {
+        // Nooit ruwe Auth-fouten of geheime gegevens in de console tonen.
+        await resetLogin("Inloggen kon niet veilig worden voltooid. Probeer opnieuw.");
       } finally {
-        btn.disabled = false;
-        btn.textContent = "Inloggen";
+        el("password").value = "";
+        setBusy(false);
+      }
+    });
+
+    el("btnSetup").addEventListener("click", async () => {
+      if (busy || mode !== "setup" || !adminId) return;
+      setBusy(true);
+      showMessage("");
+      try {
+        if (!(await requireAdmin())) {
+          await resetLogin("Uw sessie is verlopen. Log opnieuw in.");
+          return;
+        }
+        // Controleer vlak vóór enrollment opnieuw op een bestaande geverifieerde factor.
+        const level = await assuranceLevel();
+        const factors = await verifiedFactors();
+        if (level.currentLevel === "aal2" || level.nextLevel === "aal2" || factors.all.length > 0) {
+          await selectNextStep();
+          return;
+        }
+        const result = await mfa.enroll({
+          factorType: "totp",
+          issuer: "De Vechtse Koeriers",
+          friendlyName: "DVK beheer " + new Date().toISOString().replace(/[:.]/g, "-")
+        });
+        if (result.error || typeof result.data?.id !== "string" || !result.data?.totp) {
+          showMessage("Koppelen is niet gelukt. Probeer nogmaals. Neem bij herhaalde fouten contact op met de beheerder.", "error");
+          return;
+        }
+        clearEnrollment();
+        enrollmentId = result.data.id;
+        factorIds = new Set([enrollmentId]);
+        const qr = result.data.totp.qr_code;
+        const key = result.data.totp.secret;
+        // QR-code alleen als lokaal SVG-data-URL tonen, nooit via een externe QR-service
+        // of innerHTML. De handmatige sleutel is uitsluitend een fallback voor de gebruiker.
+        if (typeof qr === "string" && qr.length < 300000) {
+          let url = null;
+          if (/^data:image\/svg\+xml(?:;[^,]*)?,/i.test(qr)) url = qr;
+          else if (/^\s*<svg[\s>]/i.test(qr)) url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr);
+          if (url) {
+            el("qrCode").src = url;
+            el("qrCode").hidden = false;
+          }
+        }
+        if (typeof key === "string" && /^[A-Z2-7=]{16,128}$/i.test(key)) {
+          el("manualKey").textContent = key;
+          el("manualDetails").hidden = false;
+        }
+        if (el("qrCode").hidden && el("manualDetails").hidden) {
+          await resetLogin("De instelgegevens konden niet veilig worden weergegeven. Log opnieuw in.");
+          return;
+        }
+        el("enrollArea").hidden = false;
+        el("factorRow").hidden = true;
+        el("verifyHeading").textContent = "Authenticator koppelen";
+        el("verifyIntro").textContent = "Scan de QR-code in uw authenticator-app en voer vervolgens de gegenereerde zescijferige code in.";
+        showPanel("verify");
+        el("otp").focus();
+      } catch {
+        showMessage("Koppelen kon niet worden bevestigd. Probeer opnieuw of ga terug naar inloggen.", "error");
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    el("verifyForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (busy || mode !== "verify" || !adminId) return;
+      const code = el("otp").value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        showMessage("Voer precies zes cijfers in.", "error");
+        return;
+      }
+      const factorId = enrollmentId || el("factorSelect").value;
+      if (!factorIds.has(factorId)) {
+        showMessage("Kies een geldige authenticator.", "error");
+        return;
+      }
+      setBusy(true);
+      showMessage("");
+      let focusOtp = true;
+      try {
+        if (!(await requireAdmin())) {
+          await resetLogin("Uw sessie is verlopen. Log opnieuw in.");
+          focusOtp = false;
+          return;
+        }
+        const result = await mfa.challengeAndVerify({ factorId, code });
+        if (result.error) {
+          // Bij een verloren antwoord kan de verificatie al zijn opgeslagen.
+          // Controleer actuele AAL2 voordat opnieuw een code wordt gevraagd.
+          if (await finishIfAal2()) { focusOtp = false; return; }
+          if (adminId) showMessage("De code kon niet worden geverifieerd. Probeer een nieuwe code uit uw app.", "error");
+          return;
+        }
+        if (await finishIfAal2()) {
+          focusOtp = false;
+          return;
+        }
+        if (adminId) {
+          await resetLogin("De tweestapsverificatie kon niet worden bevestigd. Log opnieuw in.");
+          focusOtp = false;
+        }
+      } catch {
+        // Verifieer ook bij een netwerkfout uitsluitend de feitelijke sessiestatus.
+        try {
+          if (await finishIfAal2()) { focusOtp = false; return; }
+        } catch { /* Geen bevestigde AAL2: geen toegang. */ }
+        if (adminId) showMessage("Verificatie niet bevestigd. Probeer opnieuw of ga terug naar inloggen.", "error");
+      } finally {
+        el("otp").value = "";
+        setBusy(false);
+        if (focusOtp && mode === "verify") el("otp").focus();
+      }
+    });
+
+    el("btnCancel").addEventListener("click", async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        // Geen bestaande MFA-factoren verwijderen, ook niet bij een verloren antwoord.
+        // Onvoltooide enrollments kunnen later door beheer worden opgeruimd.
+        await resetLogin("Inloggen hervatten.", "");
+      } finally {
+        setBusy(false);
+        el("email").focus();
       }
     });
   </script>
-
 </body>
 </html>
